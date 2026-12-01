@@ -1,7 +1,7 @@
 <?php
 /**
- * FILE: admin/reservasi.php (PRO UPGRADE)
- * FUNGSI: Pusat Manajemen Reservasi Lengkap — KPI Summary, Filter Tabs, Live Search,
+ * FILE: admin/reservasi.php (TIDY & PRO UI)
+ * FUNGSI: Pusat Manajemen Reservasi Lengkap — KPI Summary, Unified Filter & Tab Bar,
  *         Pengurutan (Default ID 1 ASC), Bulk Actions, Live Slot Preview di Reschedule & Walk-in,
  *         Edit, Ubah Slot Waktu, Konfirmasi, Tandai Selesai, Batalkan, Hapus Permanen, Cetak Struk, Export CSV.
  */
@@ -29,7 +29,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         redirect('admin/reservasi.php?' . http_build_query($_GET));
     }
 
-    // 2. Cancel reservation with reason (works for pending or confirmed)
+    // 2. Cancel reservation with reason (pending or confirmed)
     if (isset($_POST['cancel_reservasi'])) {
         $rid = (int) ($_POST['reservasi_id'] ?? 0);
         $alasan = trim($_POST['alasan_cancel'] ?? '');
@@ -153,7 +153,7 @@ if (isset($_GET['export']) && $_GET['export'] === 'csv') {
     header('Content-Type: text/csv; charset=utf-8');
     header('Content-Disposition: attachment; filename=reservasi_export_' . date('Ymd_His') . '.csv');
     $out = fopen('php://output', 'w');
-    fprintf($out, chr(0xEF) . chr(0xBB) . chr(0xBF)); // BOM for Excel
+    fprintf($out, chr(0xEF) . chr(0xBB) . chr(0xBF));
     fputcsv($out, ['ID', 'Pelanggan', 'No. Telepon', 'Lapangan', 'Tanggal', 'Jam Mulai', 'Jam Selesai', 'Durasi', 'Total Harga', 'Status', 'Status Bayar', 'Dibuat']);
     foreach ($data as $row) {
         fputcsv($out, array_values($row));
@@ -204,57 +204,238 @@ require_once __DIR__ . '/../includes/header.php';
 ?>
 
 <style>
+    /* Compact Section Spacing */
+    .res-panel {
+        background: #ffffff;
+        border-radius: 16px;
+        padding: 20px 22px;
+        margin-bottom: 18px;
+        border: 1px solid #E2E8F0;
+        box-shadow: 0 2px 10px rgba(15, 23, 42, 0.03);
+    }
+
+    /* Unified Toolbar Header: Status Tabs + Quick Date Pills */
+    .res-toolbar-top {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 12px;
+        padding-bottom: 16px;
+        border-bottom: 1px solid #F1F5F9;
+        margin-bottom: 16px;
+    }
+
+    .res-tabs {
+        display: flex;
+        gap: 6px;
+        flex-wrap: wrap;
+    }
+
+    .res-tab {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 7px 14px;
+        border-radius: 10px;
+        text-decoration: none;
+        font-size: 0.85rem;
+        font-weight: 600;
+        color: #475569;
+        background: #F1F5F9;
+        transition: all 0.18s ease;
+    }
+
+    .res-tab:hover {
+        background: #E2E8F0;
+        color: #0F172A;
+    }
+
+    .res-tab.active {
+        background: var(--gradient-primary, linear-gradient(135deg, #E11D48, #BE123C));
+        color: #ffffff;
+        box-shadow: 0 3px 10px rgba(225, 29, 72, 0.22);
+    }
+
+    .res-tab .tab-cnt {
+        font-size: 0.74rem;
+        padding: 1px 7px;
+        border-radius: 999px;
+        background: rgba(15, 23, 42, 0.08);
+    }
+
+    .res-tab.active .tab-cnt {
+        background: rgba(255, 255, 255, 0.22);
+        color: #ffffff;
+    }
+
+    .quick-date-group {
+        display: inline-flex;
+        align-items: center;
+        background: #F1F5F9;
+        padding: 3px;
+        border-radius: 10px;
+        gap: 2px;
+    }
+
+    .qd-pill {
+        padding: 5px 12px;
+        border-radius: 8px;
+        font-size: 0.8rem;
+        font-weight: 600;
+        color: #64748B;
+        text-decoration: none;
+        transition: all 0.15s;
+    }
+
+    .qd-pill:hover { color: #0F172A; }
+    .qd-pill.active {
+        background: #ffffff;
+        color: #0F172A;
+        box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
+    }
+
+    /* Aligned 5-Column Filter Grid */
+    .res-filter-grid {
+        display: grid;
+        grid-template-columns: 1.3fr 1fr 1fr 1.2fr auto;
+        gap: 12px;
+        align-items: end;
+    }
+
+    .res-filter-grid .form-group {
+        margin-bottom: 0;
+    }
+
+    .res-filter-grid label {
+        font-size: 0.78rem;
+        font-weight: 600;
+        color: #64748B;
+        margin-bottom: 5px;
+        display: flex;
+        align-items: center;
+        gap: 5px;
+    }
+
+    .res-filter-grid input,
+    .res-filter-grid select {
+        height: 40px;
+        padding: 0 12px;
+        font-size: 0.88rem;
+        border: 1px solid #CBD5E1;
+        border-radius: 10px;
+        background: #FAFBFC;
+        width: 100%;
+    }
+
+    .res-filter-grid input:focus,
+    .res-filter-grid select:focus {
+        border-color: var(--primary, #E11D48);
+        background: #ffffff;
+        outline: none;
+    }
+
+    .input-icon-wrap {
+        position: relative;
+    }
+    .input-icon-wrap i {
+        position: absolute;
+        left: 12px;
+        top: 50%;
+        transform: translateY(-50%);
+        color: #94A3B8;
+        font-size: 0.88rem;
+        pointer-events: none;
+    }
+    .input-icon-wrap input {
+        padding-left: 34px;
+    }
+
+    @media (max-width: 1024px) {
+        .res-filter-grid {
+            grid-template-columns: repeat(2, 1fr);
+        }
+    }
+    @media (max-width: 600px) {
+        .res-filter-grid {
+            grid-template-columns: 1fr;
+        }
+    }
+
+    /* Table Refinements */
+    .res-table-card {
+        background: #ffffff;
+        border-radius: 16px;
+        border: 1px solid #E2E8F0;
+        box-shadow: 0 2px 10px rgba(15, 23, 42, 0.03);
+        overflow: visible;
+    }
+
+    .res-table-wrap {
+        overflow-x: auto;
+        border-radius: 16px;
+    }
+
+    @media (min-width: 1100px) {
+        .res-table-wrap {
+            overflow: visible;
+        }
+    }
+
+    .res-table {
+        width: 100%;
+        border-collapse: collapse;
+    }
+
+    .res-table th {
+        background: #F8FAFC;
+        padding: 13px 14px;
+        font-size: 0.74rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+        color: #64748B;
+        border-bottom: 1px solid #E2E8F0;
+        text-align: left;
+        white-space: nowrap;
+    }
+
+    .res-table th:first-child { border-top-left-radius: 16px; }
+    .res-table th:last-child { border-top-right-radius: 16px; text-align: right; }
+
+    .res-table td {
+        padding: 13px 14px;
+        border-bottom: 1px solid #F1F5F9;
+        vertical-align: middle;
+        font-size: 0.88rem;
+        color: #1E293B;
+    }
+
+    .res-table tbody tr:hover { background: #F8FAFC; }
+    .res-table tbody tr:last-child td { border-bottom: none; }
+
     .sort-header {
         color: inherit;
         text-decoration: none;
         display: inline-flex;
         align-items: center;
-        gap: 4px;
+        gap: 3px;
         cursor: pointer;
         user-select: none;
-        white-space: nowrap;
     }
     .sort-header:hover { color: var(--primary, #E11D48); }
-    .sort-icon-muted { font-size: 0.78rem; opacity: 0.35; }
-    .sort-icon-active { font-size: 1rem; color: var(--primary, #E11D48); font-weight: 700; }
+    .sort-icon-muted { font-size: 0.75rem; opacity: 0.35; }
+    .sort-icon-active { font-size: 0.95rem; color: var(--primary, #E11D48); font-weight: 700; }
 
-    .action-icon-bar {
-        display: flex;
-        flex-wrap: nowrap;
-        gap: 5px;
-        align-items: center;
+    .id-badge {
+        display: inline-block;
+        padding: 3px 8px;
+        background: #F1F5F9;
+        color: #0F172A;
+        border-radius: 6px;
+        font-weight: 700;
+        font-size: 0.82rem;
     }
-    .btn-act {
-        width: 30px;
-        height: 30px;
-        padding: 0;
-        border-radius: 8px;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        border: 1px solid transparent;
-        font-size: 0.86rem;
-        cursor: pointer;
-        text-decoration: none;
-        transition: all 0.15s ease;
-    }
-    .btn-act:hover { transform: translateY(-1px); box-shadow: 0 3px 8px rgba(15, 23, 42, 0.12); }
-    .act-view { background: #F1F5F9; color: #334155; border-color: #E2E8F0; }
-    .act-view:hover { background: #E2E8F0; }
-    .act-edit { background: #EFF6FF; color: #1D4ED8; border-color: #BFDBFE; }
-    .act-edit:hover { background: #DBEAFE; }
-    .act-time { background: #F5F3FF; color: #6D28D9; border-color: #DDD6FE; }
-    .act-time:hover { background: #EDE9FE; }
-    .act-confirm { background: #DCFCE7; color: #15803D; border-color: #BBF7D0; }
-    .act-confirm:hover { background: #BBF7D0; }
-    .act-complete { background: #FEF3C7; color: #B45309; border-color: #FDE68A; }
-    .act-complete:hover { background: #FDE68A; }
-    .act-cancel { background: #FFF1F2; color: #BE123C; border-color: #FECDD3; }
-    .act-cancel:hover { background: #FFE4E6; }
-    .act-delete { background: #FEE2E2; color: #991B1B; border-color: #FECACA; }
-    .act-delete:hover { background: #FECACA; }
-    .act-print { background: #ECFEFF; color: #0E7490; border-color: #A5F3FC; }
-    .act-print:hover { background: #CFFAFE; }
 
     .meta-tags-row {
         display: flex;
@@ -266,17 +447,136 @@ require_once __DIR__ . '/../includes/header.php';
         display: inline-flex;
         align-items: center;
         gap: 3px;
-        font-size: 0.7rem;
+        font-size: 0.69rem;
         font-weight: 600;
-        padding: 2px 7px;
-        border-radius: 6px;
-        background: #F1F5F9;
-        color: #475569;
+        padding: 1px 6px;
+        border-radius: 5px;
     }
     .mini-tag.equip { background: #E0F2FE; color: #0369A1; }
     .mini-tag.note { background: #FEF3C7; color: #92400E; }
     .mini-tag.timer { background: #FEE2E2; color: #991B1B; }
 
+    .schedule-cell-court {
+        font-weight: 700;
+        color: #0F172A;
+        font-size: 0.88rem;
+        display: flex;
+        align-items: center;
+        gap: 5px;
+    }
+    .schedule-cell-meta {
+        font-size: 0.8rem;
+        color: #64748B;
+        margin-top: 3px;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-wrap: wrap;
+    }
+    .dur-chip {
+        background: #F1F5F9;
+        color: #334155;
+        font-weight: 700;
+        padding: 1px 6px;
+        border-radius: 5px;
+        font-size: 0.72rem;
+    }
+
+    .status-stack {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 4px;
+    }
+    .status-stack .badge {
+        font-size: 0.68rem;
+        padding: 3px 10px;
+    }
+
+    /* Clean Action Bar + Dropdown */
+    .action-bar-tidy {
+        display: inline-flex;
+        align-items: center;
+        justify-content: flex-end;
+        gap: 5px;
+        position: relative;
+    }
+
+    .btn-act {
+        width: 31px;
+        height: 31px;
+        padding: 0;
+        border-radius: 8px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        border: 1px solid #E2E8F0;
+        font-size: 0.86rem;
+        cursor: pointer;
+        text-decoration: none;
+        background: #ffffff;
+        color: #475569;
+        transition: all 0.15s ease;
+    }
+    .btn-act:hover { transform: translateY(-1px); box-shadow: 0 2px 6px rgba(15, 23, 42, 0.1); }
+    .act-view:hover { background: #F1F5F9; color: #0F172A; }
+    .act-edit { background: #EFF6FF; color: #1D4ED8; border-color: #BFDBFE; }
+    .act-edit:hover { background: #DBEAFE; }
+    .act-confirm { background: #DCFCE7; color: #15803D; border-color: #BBF7D0; }
+    .act-confirm:hover { background: #BBF7D0; }
+    .act-complete { background: #FEF3C7; color: #B45309; border-color: #FDE68A; }
+    .act-complete:hover { background: #FDE68A; }
+    .act-more { background: #F8FAFC; color: #334155; border-color: #CBD5E1; }
+    .act-more:hover { background: #E2E8F0; }
+
+    .row-dropdown {
+        position: relative;
+        display: inline-block;
+    }
+    .row-dropdown-menu {
+        display: none;
+        position: absolute;
+        right: 0;
+        top: calc(100% + 4px);
+        min-width: 190px;
+        background: #ffffff;
+        border: 1px solid #E2E8F0;
+        border-radius: 12px;
+        box-shadow: 0 10px 25px rgba(15, 23, 42, 0.15);
+        z-index: 500;
+        padding: 6px;
+        text-align: left;
+    }
+    .row-dropdown-menu.drop-up {
+        top: auto;
+        bottom: calc(100% + 4px);
+    }
+    .row-dropdown-menu.open {
+        display: block;
+        animation: fadeIn 0.12s ease;
+    }
+    .dd-item {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        width: 100%;
+        padding: 8px 10px;
+        border: none;
+        background: none;
+        border-radius: 8px;
+        font-size: 0.83rem;
+        font-weight: 500;
+        color: #334155;
+        cursor: pointer;
+        text-align: left;
+        text-decoration: none;
+    }
+    .dd-item:hover { background: #F1F5F9; color: #0F172A; }
+    .dd-item.danger { color: #DC2626; }
+    .dd-item.danger:hover { background: #FEE2E2; color: #991B1B; }
+    .dd-divider { height: 1px; background: #F1F5F9; margin: 4px 0; }
+
+    /* Bulk Toolbar */
     .bulk-toolbar {
         display: none;
         align-items: center;
@@ -287,37 +587,14 @@ require_once __DIR__ . '/../includes/header.php';
         color: #ffffff;
         padding: 12px 18px;
         border-radius: 12px;
-        margin-bottom: 16px;
-        animation: fadeIn 0.2s ease;
+        margin-bottom: 14px;
     }
     .bulk-toolbar.visible { display: flex; }
 
-    .quick-date-pills {
-        display: flex;
-        gap: 6px;
-        flex-wrap: wrap;
-        margin-top: 8px;
-    }
-    .date-pill-btn {
-        font-size: 0.75rem;
-        font-weight: 600;
-        padding: 4px 10px;
-        border-radius: 999px;
-        background: #F1F5F9;
-        color: #475569;
-        text-decoration: none;
-        border: 1px solid #E2E8F0;
-        transition: all 0.15s;
-    }
-    .date-pill-btn:hover, .date-pill-btn.active {
-        background: var(--primary, #E11D48);
-        color: #fff;
-        border-color: var(--primary, #E11D48);
-    }
-
+    /* Modal Live Slots Preview */
     .live-slots-preview {
         display: grid;
-        grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+        grid-template-columns: repeat(auto-fill, minmax(88px, 1fr));
         gap: 6px;
         margin-top: 8px;
         max-height: 155px;
@@ -350,20 +627,31 @@ require_once __DIR__ . '/../includes/header.php';
         padding: 20px;
         background: #FAFBFC;
     }
+
+    .table-footer-bar {
+        padding: 14px 20px;
+        border-top: 1px solid #F1F5F9;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 10px;
+    }
+    .table-footer-bar .pagination { margin: 0; }
 </style>
 
 <div class="dashboard-layout">
     <?php require_once __DIR__ . '/../includes/sidebar_admin.php'; ?>
 
     <main class="main-content">
-        <header class="page-header">
+        <header class="page-header" style="margin-bottom:20px;">
             <div>
-                <h1><i class="bi bi-calendar2-check-fill text-primary"></i> Data &amp; Kelola Reservasi</h1>
+                <h1><i class="bi bi-calendar2-check-fill text-primary"></i> Manajemen Reservasi</h1>
                 <p class="page-subtitle">
                     <?php echo htmlspecialchars($cabangInfo['nama'] ?? 'Cabang'); ?> ·
-                    Menampilkan <strong><?php echo $paginasi['total']; ?></strong> reservasi
+                    <strong><?php echo $paginasi['total']; ?></strong> data ditampilkan
                     <?php if ($stats['today_cnt'] > 0): ?>
-                        · <span style="color:#0284C7; font-weight:600;"><i class="bi bi-calendar-event"></i> <?php echo (int) $stats['today_cnt']; ?> jadwal hari ini</span>
+                        · <span style="color:#0284C7; font-weight:600;"><i class="bi bi-calendar-event"></i> <?php echo (int) $stats['today_cnt']; ?> booking hari ini</span>
                     <?php endif; ?>
                 </p>
             </div>
@@ -378,13 +666,13 @@ require_once __DIR__ . '/../includes/header.php';
             </div>
         </header>
 
-        <!-- KPI Summary Cards -->
-        <div class="stats-grid-4">
+        <!-- KPI Summary Strip -->
+        <div class="stats-grid-4" style="margin-bottom:18px;">
             <div class="stat-widget-card">
                 <div class="stat-widget-icon icon-blue"><i class="bi bi-calendar2-week-fill"></i></div>
                 <div class="stat-widget-info">
                     <h4>Total Reservasi</h4>
-                    <div class="stat-number"><?php echo (int) $stats['total']; ?> <small style="font-size:0.78rem; font-weight:500; color:#64748B;">(<?php echo (int) $stats['today_cnt']; ?> hari ini)</small></div>
+                    <div class="stat-number"><?php echo (int) $stats['total']; ?> <small style="font-size:0.75rem; font-weight:500; color:#64748B;">(<?php echo (int) $stats['today_cnt']; ?> hari ini)</small></div>
                 </div>
             </div>
             <div class="stat-widget-card" style="cursor:pointer;" onclick="window.location='?status=pending&sort=<?php echo urlencode($sort_by); ?>&dir=<?php echo urlencode($sort_dir); ?>'">
@@ -410,55 +698,61 @@ require_once __DIR__ . '/../includes/header.php';
             </div>
         </div>
 
-        <!-- Status Quick Tabs -->
-        <div class="content-section" style="padding:14px 20px;">
-            <div class="filter-tabs">
-                <a href="?<?php echo http_build_query(array_filter(['tanggal' => $tanggal_filter, 'lapangan' => $lapangan_filter, 'q' => $search_filter, 'sort' => $sort_by, 'dir' => $sort_dir])); ?>"
-                   class="tab <?php echo $status_filter === '' ? 'active' : ''; ?>">
-                    <i class="bi bi-grid-fill"></i> Semua (<?php echo (int) $stats['total']; ?>)
-                </a>
-                <a href="?<?php echo http_build_query(array_filter(['status' => 'pending', 'tanggal' => $tanggal_filter, 'lapangan' => $lapangan_filter, 'q' => $search_filter, 'sort' => $sort_by, 'dir' => $sort_dir])); ?>"
-                   class="tab <?php echo $status_filter === 'pending' ? 'active' : ''; ?>">
-                    <i class="bi bi-hourglass-split"></i> Menunggu (<?php echo (int) $stats['pending_cnt']; ?>)
-                </a>
-                <a href="?<?php echo http_build_query(array_filter(['status' => 'confirmed', 'tanggal' => $tanggal_filter, 'lapangan' => $lapangan_filter, 'q' => $search_filter, 'sort' => $sort_by, 'dir' => $sort_dir])); ?>"
-                   class="tab <?php echo $status_filter === 'confirmed' ? 'active' : ''; ?>">
-                    <i class="bi bi-check-circle"></i> Dikonfirmasi (<?php echo (int) $stats['confirmed_cnt']; ?>)
-                </a>
-                <a href="?<?php echo http_build_query(array_filter(['status' => 'completed', 'tanggal' => $tanggal_filter, 'lapangan' => $lapangan_filter, 'q' => $search_filter, 'sort' => $sort_by, 'dir' => $sort_dir])); ?>"
-                   class="tab <?php echo $status_filter === 'completed' ? 'active' : ''; ?>">
-                    <i class="bi bi-trophy"></i> Selesai (<?php echo (int) $stats['completed_cnt']; ?>)
-                </a>
-                <a href="?<?php echo http_build_query(array_filter(['status' => 'cancelled', 'tanggal' => $tanggal_filter, 'lapangan' => $lapangan_filter, 'q' => $search_filter, 'sort' => $sort_by, 'dir' => $sort_dir])); ?>"
-                   class="tab <?php echo $status_filter === 'cancelled' ? 'active' : ''; ?>">
-                    <i class="bi bi-x-circle"></i> Dibatalkan (<?php echo (int) $stats['cancelled_cnt']; ?>)
-                </a>
-            </div>
-        </div>
+        <!-- Unified Tabs + Search & Filter Panel -->
+        <div class="res-panel">
+            <div class="res-toolbar-top">
+                <div class="res-tabs">
+                    <a href="?<?php echo http_build_query(array_filter(['tanggal' => $tanggal_filter, 'lapangan' => $lapangan_filter, 'q' => $search_filter, 'sort' => $sort_by, 'dir' => $sort_dir])); ?>"
+                       class="res-tab <?php echo $status_filter === '' ? 'active' : ''; ?>">
+                        Semua <span class="tab-cnt"><?php echo (int) $stats['total']; ?></span>
+                    </a>
+                    <a href="?<?php echo http_build_query(array_filter(['status' => 'pending', 'tanggal' => $tanggal_filter, 'lapangan' => $lapangan_filter, 'q' => $search_filter, 'sort' => $sort_by, 'dir' => $sort_dir])); ?>"
+                       class="res-tab <?php echo $status_filter === 'pending' ? 'active' : ''; ?>">
+                        <i class="bi bi-hourglass-split"></i> Menunggu <span class="tab-cnt"><?php echo (int) $stats['pending_cnt']; ?></span>
+                    </a>
+                    <a href="?<?php echo http_build_query(array_filter(['status' => 'confirmed', 'tanggal' => $tanggal_filter, 'lapangan' => $lapangan_filter, 'q' => $search_filter, 'sort' => $sort_by, 'dir' => $sort_dir])); ?>"
+                       class="res-tab <?php echo $status_filter === 'confirmed' ? 'active' : ''; ?>">
+                        <i class="bi bi-check-circle"></i> Dikonfirmasi <span class="tab-cnt"><?php echo (int) $stats['confirmed_cnt']; ?></span>
+                    </a>
+                    <a href="?<?php echo http_build_query(array_filter(['status' => 'completed', 'tanggal' => $tanggal_filter, 'lapangan' => $lapangan_filter, 'q' => $search_filter, 'sort' => $sort_by, 'dir' => $sort_dir])); ?>"
+                       class="res-tab <?php echo $status_filter === 'completed' ? 'active' : ''; ?>">
+                        <i class="bi bi-trophy"></i> Selesai <span class="tab-cnt"><?php echo (int) $stats['completed_cnt']; ?></span>
+                    </a>
+                    <a href="?<?php echo http_build_query(array_filter(['status' => 'cancelled', 'tanggal' => $tanggal_filter, 'lapangan' => $lapangan_filter, 'q' => $search_filter, 'sort' => $sort_by, 'dir' => $sort_dir])); ?>"
+                       class="res-tab <?php echo $status_filter === 'cancelled' ? 'active' : ''; ?>">
+                        <i class="bi bi-x-circle"></i> Dibatalkan <span class="tab-cnt"><?php echo (int) $stats['cancelled_cnt']; ?></span>
+                    </a>
+                </div>
 
-        <!-- Filters & Sorting -->
-        <div class="content-section">
-            <form method="GET" action="" class="filter-form">
+                <div class="quick-date-group">
+                    <a href="?<?php echo http_build_query(array_filter(['status' => $status_filter, 'lapangan' => $lapangan_filter, 'q' => $search_filter, 'sort' => $sort_by, 'dir' => $sort_dir])); ?>"
+                       class="qd-pill <?php echo $tanggal_filter === '' ? 'active' : ''; ?>">Semua Tgl</a>
+                    <a href="?<?php echo http_build_query(array_filter(['status' => $status_filter, 'tanggal' => date('Y-m-d'), 'lapangan' => $lapangan_filter, 'q' => $search_filter, 'sort' => $sort_by, 'dir' => $sort_dir])); ?>"
+                       class="qd-pill <?php echo $tanggal_filter === date('Y-m-d') ? 'active' : ''; ?>">Hari Ini</a>
+                    <a href="?<?php echo http_build_query(array_filter(['status' => $status_filter, 'tanggal' => date('Y-m-d', strtotime('+1 day')), 'lapangan' => $lapangan_filter, 'q' => $search_filter, 'sort' => $sort_by, 'dir' => $sort_dir])); ?>"
+                       class="qd-pill <?php echo $tanggal_filter === date('Y-m-d', strtotime('+1 day')) ? 'active' : ''; ?>">Besok</a>
+                </div>
+            </div>
+
+            <form method="GET" action="">
                 <input type="hidden" name="status" value="<?php echo htmlspecialchars($status_filter); ?>">
                 <input type="hidden" name="sort" value="<?php echo htmlspecialchars($sort_by); ?>">
                 <input type="hidden" name="dir" value="<?php echo htmlspecialchars($sort_dir); ?>">
-                <div class="form-row">
+
+                <div class="res-filter-grid">
                     <div class="form-group">
                         <label><i class="bi bi-search"></i> Cari ID / Pelanggan / HP</label>
-                        <input type="text" name="q" value="<?php echo htmlspecialchars($search_filter); ?>" placeholder="Contoh: #5, Ahmad, 0812...">
+                        <div class="input-icon-wrap">
+                            <i class="bi bi-search"></i>
+                            <input type="text" name="q" value="<?php echo htmlspecialchars($search_filter); ?>" placeholder="Contoh: #5, Ahmad, 0812...">
+                        </div>
                     </div>
+
                     <div class="form-group">
                         <label><i class="bi bi-calendar3"></i> Tanggal Main</label>
                         <input type="date" name="tanggal" value="<?php echo htmlspecialchars($tanggal_filter); ?>" onchange="this.form.submit()">
-                        <div class="quick-date-pills">
-                            <a href="?<?php echo http_build_query(array_filter(['status' => $status_filter, 'lapangan' => $lapangan_filter, 'q' => $search_filter, 'sort' => $sort_by, 'dir' => $sort_dir])); ?>"
-                               class="date-pill-btn <?php echo $tanggal_filter === '' ? 'active' : ''; ?>">Semua</a>
-                            <a href="?<?php echo http_build_query(array_filter(['status' => $status_filter, 'tanggal' => date('Y-m-d'), 'lapangan' => $lapangan_filter, 'q' => $search_filter, 'sort' => $sort_by, 'dir' => $sort_dir])); ?>"
-                               class="date-pill-btn <?php echo $tanggal_filter === date('Y-m-d') ? 'active' : ''; ?>">Hari Ini</a>
-                            <a href="?<?php echo http_build_query(array_filter(['status' => $status_filter, 'tanggal' => date('Y-m-d', strtotime('+1 day')), 'lapangan' => $lapangan_filter, 'q' => $search_filter, 'sort' => $sort_by, 'dir' => $sort_dir])); ?>"
-                               class="date-pill-btn <?php echo $tanggal_filter === date('Y-m-d', strtotime('+1 day')) ? 'active' : ''; ?>">Besok</a>
-                        </div>
                     </div>
+
                     <div class="form-group">
                         <label><i class="bi bi-grid-3x3-gap"></i> Lapangan</label>
                         <select name="lapangan" onchange="this.form.submit()">
@@ -468,12 +762,13 @@ require_once __DIR__ . '/../includes/header.php';
                             <?php endforeach; ?>
                         </select>
                     </div>
+
                     <div class="form-group">
                         <label><i class="bi bi-sort-down"></i> Urutkan Data</label>
                         <select name="sort_quick"
                             onchange="const v=this.value.split('|'); this.form.sort.value=v[0]; this.form.dir.value=v[1]; this.form.submit();">
-                            <option value="id|ASC" <?php echo ($sort_by === 'id' && $sort_dir === 'ASC') ? 'selected' : ''; ?>>ID Reservasi: Terkecil (Mulai dari ID 1)</option>
-                            <option value="id|DESC" <?php echo ($sort_by === 'id' && $sort_dir === 'DESC') ? 'selected' : ''; ?>>ID Reservasi: Terbesar</option>
+                            <option value="id|ASC" <?php echo ($sort_by === 'id' && $sort_dir === 'ASC') ? 'selected' : ''; ?>>ID: Terkecil (Mulai dari ID 1)</option>
+                            <option value="id|DESC" <?php echo ($sort_by === 'id' && $sort_dir === 'DESC') ? 'selected' : ''; ?>>ID: Terbesar</option>
                             <option value="tanggal|ASC" <?php echo ($sort_by === 'tanggal' && $sort_dir === 'ASC') ? 'selected' : ''; ?>>Tanggal Main: Terdekat</option>
                             <option value="tanggal|DESC" <?php echo ($sort_by === 'tanggal' && $sort_dir === 'DESC') ? 'selected' : ''; ?>>Tanggal Main: Terjauh</option>
                             <option value="created_at|DESC" <?php echo ($sort_by === 'created_at' && $sort_dir === 'DESC') ? 'selected' : ''; ?>>Waktu Dibuat: Terbaru</option>
@@ -484,64 +779,94 @@ require_once __DIR__ . '/../includes/header.php';
                             <option value="total_harga|ASC" <?php echo ($sort_by === 'total_harga' && $sort_dir === 'ASC') ? 'selected' : ''; ?>>Total Biaya: Terendah</option>
                         </select>
                     </div>
-                    <div class="form-group" style="display:flex; gap:8px; align-items:flex-end;">
-                        <button type="submit" class="btn btn-primary" style="flex:1;"><i class="bi bi-funnel-fill"></i> Terapkan</button>
-                        <a href="<?php echo BASE_URL; ?>admin/reservasi.php" class="btn btn-secondary" title="Reset Filter & Urutan"><i class="bi bi-arrow-counterclockwise"></i></a>
+
+                    <div class="form-group" style="display:flex; gap:6px;">
+                        <button type="submit" class="btn btn-primary" style="height:40px; padding:0 16px;">
+                            <i class="bi bi-funnel-fill"></i> Filter
+                        </button>
+                        <a href="<?php echo BASE_URL; ?>admin/reservasi.php" class="btn btn-secondary" style="height:40px; padding:0 12px; display:inline-flex; align-items:center;" title="Reset Filter &amp; Urutan">
+                            <i class="bi bi-arrow-counterclockwise"></i>
+                        </a>
                     </div>
                 </div>
             </form>
         </div>
 
-        <!-- Bulk Selection Toolbar + Table -->
-        <div class="content-section">
-            <form method="POST" id="bulkForm">
-                <?php echo csrfInput(); ?>
-                <div class="bulk-toolbar" id="bulkToolbar">
-                    <div>
-                        <i class="bi bi-check2-square"></i>
-                        <strong id="bulkCount">0</strong> reservasi dipilih
-                    </div>
-                    <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
-                        <select name="bulk_action" id="bulkActionSelect" style="padding:6px 10px; border-radius:8px; border:none;">
-                            <option value="">-- Pilih Aksi Massal --</option>
-                            <option value="confirm">✓ Konfirmasi Terpilih</option>
-                            <option value="complete">🏆 Tandai Selesai Terpilih</option>
-                            <option value="cancel">✕ Batalkan Terpilih</option>
-                            <option value="delete">🗑️ Hapus Permanen Terpilih</option>
-                        </select>
-                        <button type="submit" name="bulk_submit" value="1" class="btn btn-sm btn-primary" onclick="return confirmBulkAction()">
-                            <i class="bi bi-lightning-fill"></i> Jalankan
-                        </button>
-                    </div>
+        <!-- Bulk Action Bar & Clean 7-Column Table -->
+        <form method="POST" id="bulkForm">
+            <?php echo csrfInput(); ?>
+            <div class="bulk-toolbar" id="bulkToolbar">
+                <div>
+                    <i class="bi bi-check2-square"></i>
+                    <strong id="bulkCount">0</strong> reservasi dipilih
                 </div>
+                <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+                    <select name="bulk_action" id="bulkActionSelect" style="padding:7px 12px; border-radius:8px; border:none; font-size:0.85rem;">
+                        <option value="">-- Pilih Aksi Massal --</option>
+                        <option value="confirm">✓ Konfirmasi Terpilih</option>
+                        <option value="complete">🏆 Tandai Selesai Terpilih</option>
+                        <option value="cancel">✕ Batalkan Terpilih</option>
+                        <option value="delete">🗑️ Hapus Permanen Terpilih</option>
+                    </select>
+                    <button type="submit" name="bulk_submit" value="1" class="btn btn-sm btn-primary" onclick="return confirmBulkAction()">
+                        <i class="bi bi-lightning-fill"></i> Jalankan
+                    </button>
+                </div>
+            </div>
 
+            <div class="res-table-card">
                 <?php if (empty($paginasi['data'])): ?>
-                    <div class="empty-state">
+                    <div class="empty-state" style="padding:48px 20px;">
                         <i class="bi bi-calendar-x" style="font-size:2.8rem; color:#CBD5E1;"></i>
-                        <p>Tidak ada reservasi ditemukan</p>
+                        <p style="margin-top:8px;">Tidak ada data reservasi yang cocok dengan filter.</p>
                     </div>
                 <?php else: ?>
-                    <div class="table-responsive">
-                        <table class="data-table">
+                    <div class="res-table-wrap">
+                        <table class="res-table">
                             <thead>
                                 <tr>
-                                    <th style="width:34px;">
-                                        <input type="checkbox" id="selectAllRows" title="Pilih semua di halaman ini" onclick="toggleAllRows(this)">
+                                    <th style="width:36px;">
+                                        <input type="checkbox" id="selectAllRows" title="Pilih semua" onclick="toggleAllRows(this)">
                                     </th>
-                                    <th><a href="<?php echo getSortUrl('id', $sort_by, $sort_dir, $currentFilters); ?>" class="sort-header">ID <?php echo getSortIcon('id', $sort_by, $sort_dir); ?></a></th>
-                                    <th><a href="<?php echo getSortUrl('user_nama', $sort_by, $sort_dir, $currentFilters); ?>" class="sort-header">Pelanggan <?php echo getSortIcon('user_nama', $sort_by, $sort_dir); ?></a></th>
-                                    <th><a href="<?php echo getSortUrl('lapangan_nama', $sort_by, $sort_dir, $currentFilters); ?>" class="sort-header">Lapangan <?php echo getSortIcon('lapangan_nama', $sort_by, $sort_dir); ?></a></th>
-                                    <th><a href="<?php echo getSortUrl('tanggal', $sort_by, $sort_dir, $currentFilters); ?>" class="sort-header">Tanggal <?php echo getSortIcon('tanggal', $sort_by, $sort_dir); ?></a></th>
-                                    <th><a href="<?php echo getSortUrl('waktu_mulai', $sort_by, $sort_dir, $currentFilters); ?>" class="sort-header">Waktu <?php echo getSortIcon('waktu_mulai', $sort_by, $sort_dir); ?></a></th>
-                                    <th><a href="<?php echo getSortUrl('durasi_jam', $sort_by, $sort_dir, $currentFilters); ?>" class="sort-header">Durasi <?php echo getSortIcon('durasi_jam', $sort_by, $sort_dir); ?></a></th>
-                                    <th><a href="<?php echo getSortUrl('total_harga', $sort_by, $sort_dir, $currentFilters); ?>" class="sort-header">Total <?php echo getSortIcon('total_harga', $sort_by, $sort_dir); ?></a></th>
-                                    <th><a href="<?php echo getSortUrl('status', $sort_by, $sort_dir, $currentFilters); ?>" class="sort-header">Status <?php echo getSortIcon('status', $sort_by, $sort_dir); ?></a></th>
-                                    <th><a href="<?php echo getSortUrl('payment_status', $sort_by, $sort_dir, $currentFilters); ?>" class="sort-header">Bayar <?php echo getSortIcon('payment_status', $sort_by, $sort_dir); ?></a></th>
-                                    <th>Aksi</th>
+                                    <th style="width:68px;">
+                                        <a href="<?php echo getSortUrl('id', $sort_by, $sort_dir, $currentFilters); ?>" class="sort-header">
+                                            ID <?php echo getSortIcon('id', $sort_by, $sort_dir); ?>
+                                        </a>
+                                    </th>
+                                    <th>
+                                        <a href="<?php echo getSortUrl('user_nama', $sort_by, $sort_dir, $currentFilters); ?>" class="sort-header">
+                                            Pelanggan <?php echo getSortIcon('user_nama', $sort_by, $sort_dir); ?>
+                                        </a>
+                                    </th>
+                                    <th>
+                                        <a href="<?php echo getSortUrl('lapangan_nama', $sort_by, $sort_dir, $currentFilters); ?>" class="sort-header">
+                                            Lapangan <?php echo getSortIcon('lapangan_nama', $sort_by, $sort_dir); ?>
+                                        </a>
+                                        <span style="opacity:0.4; margin:0 4px;">·</span>
+                                        <a href="<?php echo getSortUrl('tanggal', $sort_by, $sort_dir, $currentFilters); ?>" class="sort-header">
+                                            Jadwal <?php echo getSortIcon('tanggal', $sort_by, $sort_dir); ?>
+                                        </a>
+                                    </th>
+                                    <th>
+                                        <a href="<?php echo getSortUrl('total_harga', $sort_by, $sort_dir, $currentFilters); ?>" class="sort-header">
+                                            Total <?php echo getSortIcon('total_harga', $sort_by, $sort_dir); ?>
+                                        </a>
+                                    </th>
+                                    <th>
+                                        <a href="<?php echo getSortUrl('status', $sort_by, $sort_dir, $currentFilters); ?>" class="sort-header">
+                                            Status <?php echo getSortIcon('status', $sort_by, $sort_dir); ?>
+                                        </a>
+                                        <span style="opacity:0.4; margin:0 4px;">·</span>
+                                        <a href="<?php echo getSortUrl('payment_status', $sort_by, $sort_dir, $currentFilters); ?>" class="sort-header">
+                                            Bayar <?php echo getSortIcon('payment_status', $sort_by, $sort_dir); ?>
+                                        </a>
+                                    </th>
+                                    <th style="text-align:right; width:150px;">Aksi</th>
                                 </tr>
                             </thead>
                             <tbody>
-                                <?php foreach ($paginasi['data'] as $r): ?>
+                                <?php $rowTotal = count($paginasi['data']); ?>
+                                <?php foreach ($paginasi['data'] as $idx => $r): ?>
                                     <?php
                                     $rental = getRentalByBookingId($r['id']);
                                     $rentalItems = $rental ? getRentalDetailsWithEquipment($rental['rental_id']) : [];
@@ -551,48 +876,63 @@ require_once __DIR__ . '/../includes/header.php';
                                     $rWithExtras['rental_items'] = $rentalItems;
                                     $rWithExtras['payments'] = $payments;
                                     $rWithExtras['cabang_nama'] = $cabangInfo['nama'] ?? 'HM Badminton';
+                                    $isBottomRow = ($rowTotal > 3 && $idx >= $rowTotal - 2);
                                     ?>
                                     <tr>
                                         <td>
                                             <input type="checkbox" class="row-check" name="selected_ids[]" value="<?php echo (int) $r['id']; ?>" onchange="updateBulkToolbar()">
                                         </td>
-                                        <td><strong>#<?php echo (int) $r['id']; ?></strong></td>
+                                        <td><span class="id-badge">#<?php echo (int) $r['id']; ?></span></td>
                                         <td>
                                             <div class="user-cell">
                                                 <div class="user-avatar-sm"><?php echo strtoupper(substr($r['user_nama'], 0, 1)); ?></div>
                                                 <div>
-                                                    <span style="font-weight:600; color:#0F172A;"><?php echo htmlspecialchars($r['user_nama']); ?></span>
-                                                    <small style="display:block; color:#64748B;"><i class="bi bi-telephone" style="font-size:0.7rem;"></i> <?php echo htmlspecialchars($r['no_telepon']); ?></small>
-                                                    <div class="meta-tags-row">
-                                                        <?php if (!empty($rentalItems)): ?>
-                                                            <span class="mini-tag equip"><i class="bi bi-bag-check-fill"></i> <?php echo count($rentalItems); ?> alat</span>
-                                                        <?php endif; ?>
-                                                        <?php if (!empty(trim($r['catatan'] ?? ''))): ?>
-                                                            <span class="mini-tag note" title="<?php echo htmlspecialchars($r['catatan']); ?>"><i class="bi bi-chat-left-text-fill"></i> Catatan</span>
-                                                        <?php endif; ?>
-                                                        <?php if ($deadlineSec !== null): ?>
-                                                            <span class="mini-tag timer"><i class="bi bi-stopwatch-fill"></i> <?php echo sprintf('%02d:%02d', floor($deadlineSec/60), $deadlineSec%60); ?></span>
-                                                        <?php endif; ?>
-                                                    </div>
+                                                    <div style="font-weight:600; color:#0F172A;"><?php echo htmlspecialchars($r['user_nama']); ?></div>
+                                                    <small style="color:#64748B;"><i class="bi bi-telephone" style="font-size:0.7rem;"></i> <?php echo htmlspecialchars($r['no_telepon']); ?></small>
+                                                    <?php if (!empty($rentalItems) || !empty(trim($r['catatan'] ?? '')) || $deadlineSec !== null): ?>
+                                                        <div class="meta-tags-row">
+                                                            <?php if (!empty($rentalItems)): ?>
+                                                                <span class="mini-tag equip"><i class="bi bi-bag-check-fill"></i> <?php echo count($rentalItems); ?> alat</span>
+                                                            <?php endif; ?>
+                                                            <?php if (!empty(trim($r['catatan'] ?? ''))): ?>
+                                                                <span class="mini-tag note" title="<?php echo htmlspecialchars($r['catatan']); ?>"><i class="bi bi-chat-left-text-fill"></i> Catatan</span>
+                                                            <?php endif; ?>
+                                                            <?php if ($deadlineSec !== null): ?>
+                                                                <span class="mini-tag timer"><i class="bi bi-stopwatch-fill"></i> <?php echo sprintf('%02d:%02d', floor($deadlineSec/60), $deadlineSec%60); ?></span>
+                                                            <?php endif; ?>
+                                                        </div>
+                                                    <?php endif; ?>
                                                 </div>
                                             </div>
                                         </td>
-                                        <td><?php echo htmlspecialchars($r['lapangan_nama']); ?></td>
                                         <td>
-                                            <span style="white-space:nowrap;"><?php echo formatTanggal($r['tanggal']); ?></span><br>
-                                            <small style="color:#94A3B8;"><?php echo getHariIndo($r['tanggal']); ?></small>
+                                            <div class="schedule-cell-court">
+                                                <i class="bi bi-geo-alt-fill text-primary" style="font-size:0.78rem;"></i>
+                                                <?php echo htmlspecialchars($r['lapangan_nama']); ?>
+                                            </div>
+                                            <div class="schedule-cell-meta">
+                                                <span><i class="bi bi-calendar3"></i> <?php echo getHariIndo($r['tanggal']); ?>, <?php echo formatTanggal($r['tanggal']); ?></span>
+                                            </div>
+                                            <div class="schedule-cell-meta">
+                                                <span><i class="bi bi-clock"></i> <?php echo substr($r['waktu_mulai'], 0, 5); ?>–<?php echo substr($r['waktu_selesai'], 0, 5); ?></span>
+                                                <span class="dur-chip"><?php echo (int) $r['durasi_jam']; ?> Jam</span>
+                                            </div>
                                         </td>
-                                        <td style="white-space:nowrap;">
-                                            <i class="bi bi-clock" style="color:#64748B; font-size:0.8rem;"></i>
-                                            <?php echo substr($r['waktu_mulai'], 0, 5); ?> - <?php echo substr($r['waktu_selesai'], 0, 5); ?>
-                                        </td>
-                                        <td><?php echo (int) $r['durasi_jam']; ?>j</td>
-                                        <td><strong><?php echo formatRupiah($r['total_harga']); ?></strong></td>
-                                        <td><span class="badge <?php echo getStatusBadgeClass($r['status']); ?>"><?php echo getStatusLabel($r['status']); ?></span></td>
-                                        <td><span class="badge <?php echo getPaymentStatusBadgeClass($r['payment_status']); ?>"><?php echo getPaymentStatusLabel($r['payment_status']); ?></span></td>
                                         <td>
-                                            <div class="action-icon-bar">
-                                                <button type="button" class="btn-act act-view" title="Lihat Detail &amp; Pembayaran"
+                                            <strong style="color:#0F172A;"><?php echo formatRupiah($r['total_harga']); ?></strong>
+                                            <?php if ((int) ($r['total_dibayar'] ?? 0) > 0 && (int) $r['total_dibayar'] < (int) $r['total_harga']): ?>
+                                                <small style="display:block; color:#64748B;">Terbayar: <?php echo formatRupiah($r['total_dibayar']); ?></small>
+                                            <?php endif; ?>
+                                        </td>
+                                        <td>
+                                            <div class="status-stack">
+                                                <span class="badge <?php echo getStatusBadgeClass($r['status']); ?>"><?php echo getStatusLabel($r['status']); ?></span>
+                                                <span class="badge <?php echo getPaymentStatusBadgeClass($r['payment_status']); ?>"><?php echo getPaymentStatusLabel($r['payment_status']); ?></span>
+                                            </div>
+                                        </td>
+                                        <td style="text-align:right;">
+                                            <div class="action-bar-tidy">
+                                                <button type="button" class="btn-act act-view" title="Lihat Detail"
                                                     onclick='showDetail(<?php echo htmlspecialchars(json_encode($rWithExtras), ENT_QUOTES, "UTF-8"); ?>)'>
                                                     <i class="bi bi-eye-fill"></i>
                                                 </button>
@@ -602,13 +942,6 @@ require_once __DIR__ . '/../includes/header.php';
                                                     <i class="bi bi-pencil-square"></i>
                                                 </button>
 
-                                                <?php if (in_array($r['status'], ['pending', 'confirmed'])): ?>
-                                                    <button type="button" class="btn-act act-time" title="Ubah Slot Waktu (Live Check)"
-                                                        onclick='showRescheduleModal(<?php echo htmlspecialchars(json_encode($r), ENT_QUOTES, "UTF-8"); ?>)'>
-                                                        <i class="bi bi-clock-history"></i>
-                                                    </button>
-                                                <?php endif; ?>
-
                                                 <?php if ($r['status'] === 'pending'): ?>
                                                     <a href="<?php echo BASE_URL; ?>admin/konfirmasi.php?id=<?php echo $r['id']; ?>&action=confirm"
                                                        class="btn-act act-confirm" title="Konfirmasi Reservasi"
@@ -616,28 +949,44 @@ require_once __DIR__ . '/../includes/header.php';
                                                         <i class="bi bi-check-lg"></i>
                                                     </a>
                                                 <?php elseif ($r['status'] === 'confirmed'): ?>
-                                                    <button type="button" class="btn-act act-complete" title="Tandai Selesai &amp; Pulihkan Stok"
+                                                    <button type="button" class="btn-act act-complete" title="Tandai Selesai"
                                                         onclick="submitComplete(<?php echo (int) $r['id']; ?>)">
                                                         <i class="bi bi-trophy-fill"></i>
                                                     </button>
                                                 <?php endif; ?>
 
-                                                <button type="button" class="btn-act act-print" title="Cetak Struk Reservasi"
-                                                    onclick='showReceiptModal(<?php echo htmlspecialchars(json_encode($rWithExtras), ENT_QUOTES, "UTF-8"); ?>)'>
-                                                    <i class="bi bi-printer-fill"></i>
-                                                </button>
-
-                                                <?php if (in_array($r['status'], ['pending', 'confirmed'])): ?>
-                                                    <button type="button" class="btn-act act-cancel" title="Batalkan Reservasi"
-                                                        onclick='showCancelModal(<?php echo (int) $r["id"]; ?>, <?php echo htmlspecialchars(json_encode($r["user_nama"]), ENT_QUOTES, "UTF-8"); ?>)'>
-                                                        <i class="bi bi-x-lg"></i>
+                                                <div class="row-dropdown">
+                                                    <button type="button" class="btn-act act-more" title="Aksi Lainnya" onclick="toggleRowMenu(this, event)">
+                                                        <i class="bi bi-three-dots-vertical"></i>
                                                     </button>
-                                                <?php endif; ?>
+                                                    <div class="row-dropdown-menu <?php echo $isBottomRow ? 'drop-up' : ''; ?>">
+                                                        <?php if (in_array($r['status'], ['pending', 'confirmed'])): ?>
+                                                            <button type="button" class="dd-item"
+                                                                onclick='closeAllRowMenus(); showRescheduleModal(<?php echo htmlspecialchars(json_encode($r), ENT_QUOTES, "UTF-8"); ?>)'>
+                                                                <i class="bi bi-clock-history text-primary"></i> Ubah Slot Waktu
+                                                            </button>
+                                                        <?php endif; ?>
 
-                                                <button type="button" class="btn-act act-delete" title="Hapus Permanen"
-                                                    onclick='showDeleteModal(<?php echo (int) $r["id"]; ?>, <?php echo htmlspecialchars(json_encode($r["user_nama"]), ENT_QUOTES, "UTF-8"); ?>)'>
-                                                    <i class="bi bi-trash3-fill"></i>
-                                                </button>
+                                                        <button type="button" class="dd-item"
+                                                            onclick='closeAllRowMenus(); showReceiptModal(<?php echo htmlspecialchars(json_encode($rWithExtras), ENT_QUOTES, "UTF-8"); ?>)'>
+                                                            <i class="bi bi-printer-fill"></i> Cetak Struk
+                                                        </button>
+
+                                                        <?php if (in_array($r['status'], ['pending', 'confirmed'])): ?>
+                                                            <div class="dd-divider"></div>
+                                                            <button type="button" class="dd-item danger"
+                                                                onclick='closeAllRowMenus(); showCancelModal(<?php echo (int) $r["id"]; ?>, <?php echo htmlspecialchars(json_encode($r["user_nama"]), ENT_QUOTES, "UTF-8"); ?>)'>
+                                                                <i class="bi bi-x-circle-fill"></i> Batalkan Reservasi
+                                                            </button>
+                                                        <?php endif; ?>
+
+                                                        <div class="dd-divider"></div>
+                                                        <button type="button" class="dd-item danger"
+                                                            onclick='closeAllRowMenus(); showDeleteModal(<?php echo (int) $r["id"]; ?>, <?php echo htmlspecialchars(json_encode($r["user_nama"]), ENT_QUOTES, "UTF-8"); ?>)'>
+                                                            <i class="bi bi-trash3-fill"></i> Hapus Permanen
+                                                        </button>
+                                                    </div>
+                                                </div>
                                             </div>
                                         </td>
                                     </tr>
@@ -646,24 +995,30 @@ require_once __DIR__ . '/../includes/header.php';
                         </table>
                     </div>
 
-                    <?php
-                    $filterParams = http_build_query(array_filter([
-                        'status' => $status_filter,
-                        'tanggal' => $tanggal_filter,
-                        'lapangan' => $lapangan_filter,
-                        'q' => $search_filter,
-                        'sort' => $sort_by,
-                        'dir' => $sort_dir
-                    ]));
-                    echo renderPagination($paginasi, BASE_URL . 'admin/reservasi.php?' . $filterParams);
-                    ?>
+                    <div class="table-footer-bar">
+                        <small style="color:#64748B;">
+                            Menampilkan <strong><?php echo count($paginasi['data']); ?></strong> dari <strong><?php echo $paginasi['total']; ?></strong> reservasi
+                            (Urutan: <strong><?php echo strtoupper($sort_by . ' ' . $sort_dir); ?></strong>)
+                        </small>
+                        <?php
+                        $filterParams = http_build_query(array_filter([
+                            'status' => $status_filter,
+                            'tanggal' => $tanggal_filter,
+                            'lapangan' => $lapangan_filter,
+                            'q' => $search_filter,
+                            'sort' => $sort_by,
+                            'dir' => $sort_dir
+                        ]));
+                        echo renderPagination($paginasi, BASE_URL . 'admin/reservasi.php?' . $filterParams);
+                        ?>
+                    </div>
                 <?php endif; ?>
-            </form>
-        </div>
+            </div>
+        </form>
     </main>
 </div>
 
-<!-- Hidden Single Complete Form (avoids nested form inside bulkForm) -->
+<!-- Hidden Single Complete Form -->
 <form method="POST" id="singleCompleteForm" style="display:none;">
     <?php echo csrfInput(); ?>
     <input type="hidden" name="reservasi_id" id="sc_reservasi_id">
@@ -878,7 +1233,7 @@ require_once __DIR__ . '/../includes/header.php';
     </div>
 </div>
 
-<!-- Manual Walk-In Booking Modal with Live Slot & Price Estimator -->
+<!-- Manual Walk-In Booking Modal -->
 <div id="manualModal" class="modal-overlay" style="display:none;">
     <div class="modal-box modal-lg">
         <h3><i class="bi bi-plus-circle-fill text-success"></i> Walk-in Booking Baru</h3>
@@ -986,6 +1341,20 @@ require_once __DIR__ . '/../includes/header.php';
     const CABANG_ID = <?php echo (int) $cabang_id; ?>;
     const API_JADWAL_URL = '<?php echo BASE_URL; ?>api/api_jadwal.php';
     let wkSlotPrices = {};
+
+    function closeAllRowMenus() {
+        document.querySelectorAll('.row-dropdown-menu.open').forEach(m => m.classList.remove('open'));
+    }
+
+    function toggleRowMenu(btn, evt) {
+        evt.stopPropagation();
+        const menu = btn.nextElementSibling;
+        const wasOpen = menu.classList.contains('open');
+        closeAllRowMenus();
+        if (!wasOpen) menu.classList.add('open');
+    }
+
+    document.addEventListener('click', closeAllRowMenus);
 
     function submitComplete(id) {
         if (!confirm('Tandai reservasi #' + id + ' Selesai dan pulihkan stok alat sewa?')) return;
