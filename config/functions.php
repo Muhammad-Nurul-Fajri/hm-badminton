@@ -1213,9 +1213,12 @@ function computeEndTime($waktu_mulai, $durasi)
     return ($endHour === 24) ? '24:00:00' : sprintf('%02d:00:00', $endHour);
 }
 
-function createManualReservasi($admin_id, $cabang_id, $nama_pelanggan, $no_telepon, $lapangan_id, $tanggal, $waktu_mulai, $durasi, $catatan = '', $rental_items = [])
+function createManualReservasi($admin_id, $cabang_id, $nama_pelanggan, $no_telepon, $lapangan_id, $tanggal, $waktu_mulai, $durasi, $catatan = '', $rental_items = [], $initialStatus = 'confirmed', $initialPayment = 'paid')
 {
     $db = getDB();
+
+    if (!in_array($initialStatus, ['pending', 'confirmed'])) $initialStatus = 'confirmed';
+    if (!in_array($initialPayment, ['unpaid', 'dp_paid', 'paid'])) $initialPayment = 'paid';
 
     $waktu_selesai = computeEndTime($waktu_mulai, $durasi);
     if (!$waktu_selesai) {
@@ -1229,6 +1232,20 @@ function createManualReservasi($admin_id, $cabang_id, $nama_pelanggan, $no_telep
     if ($stmt->fetchColumn() > 0)
         return false;
 
+    // Validate equipment stock upfront
+    if (!empty($rental_items)) {
+        foreach ($rental_items as $ri) {
+            $eqId = (int) ($ri['equipment_id'] ?? 0);
+            $qty = (int) ($ri['quantity'] ?? 0);
+            if ($qty > 0) {
+                $eq = getEquipmentById($eqId);
+                if (!$eq || (int) $eq['available_stock'] < $qty) {
+                    return false;
+                }
+            }
+        }
+    }
+
     // Find or create walk-in user
     $user = getUserByEmail('walkin_' . preg_replace('/[^0-9]/', '', $no_telepon) . '@hm.local');
     if (!$user) {
@@ -1240,14 +1257,14 @@ function createManualReservasi($admin_id, $cabang_id, $nama_pelanggan, $no_telep
         $user_id = $user['id'];
     }
 
-    $stmt = $db->prepare("INSERT INTO reservasi (user_id, lapangan_id, tanggal, waktu_mulai, waktu_selesai, durasi_jam, total_harga, total_dibayar, catatan, status, payment_status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'confirmed', 'paid')");
-    $stmt->execute([$user_id, $lapangan_id, $tanggal, $waktu_mulai, $waktu_selesai, $durasi, $total, $total, $catatan ? $catatan : 'Walk-in booking by admin']);
+    $paidAmount = ($initialPayment === 'paid') ? $total : 0;
+    $stmt = $db->prepare("INSERT INTO reservasi (user_id, lapangan_id, tanggal, waktu_mulai, waktu_selesai, durasi_jam, total_harga, total_dibayar, catatan, status, payment_status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+    $stmt->execute([$user_id, $lapangan_id, $tanggal, $waktu_mulai, $waktu_selesai, $durasi, $total, $paidAmount, $catatan ? $catatan : 'Walk-in booking by admin', $initialStatus, $initialPayment]);
     $reservasi_id = $db->lastInsertId();
 
     if ($reservasi_id && !empty($rental_items)) {
         $rental_id = createRentalTransaction($reservasi_id, $user_id, $rental_items);
-        if ($rental_id) {
-            // Sync total_dibayar after equipment rental fee is added
+        if ($rental_id && $initialPayment === 'paid') {
             $updatedRes = getReservasiById($reservasi_id);
             if ($updatedRes) {
                 updateReservasiPayment($reservasi_id, 'paid', (int) $updatedRes['total_harga']);
