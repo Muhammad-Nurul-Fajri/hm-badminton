@@ -1778,62 +1778,77 @@ function getEquipmentMaintenanceLogs($cabang_id)
 // ============================================================
 
 /**
- * Deduct inventory (rented_quantity++) and equipment (rented_stock++, available_stock--)
- * when a rental transaction becomes 'rented' (payment verified).
+ * Reconcile equipment (rented_stock, available_stock) and inventory (rented_quantity)
+ * deterministically from active rented rental_transaction_details.
  */
-function deductEquipmentInventory($rental_id)
+function syncEquipmentStockWithActiveRentals($db = null)
 {
-    $db = getDB();
-    // Deduct from inventory table
-    $stmtDetails = $db->prepare("SELECT * FROM rental_details WHERE rental_id = ?");
-    $stmtDetails->execute([$rental_id]);
-    $details = $stmtDetails->fetchAll();
-
-    $stmtDeductInv = $db->prepare("UPDATE inventory SET rented_quantity = rented_quantity + ? WHERE inventory_id = ?");
-    foreach ($details as $d) {
-        $stmtDeductInv->execute([$d['quantity'], $d['inventory_id']]);
+    if ($db === null) {
+        $db = getDB();
     }
+    try {
+        $db->exec("UPDATE equipment e
+            LEFT JOIN (
+                SELECT rtd.equipment_id, COALESCE(SUM(rtd.quantity), 0) AS qty_rented
+                FROM rental_transaction_details rtd
+                JOIN rental_transactions rt ON rtd.rental_id = rt.rental_id
+                WHERE rt.rental_status = 'rented' AND rtd.item_status = 'in_use'
+                GROUP BY rtd.equipment_id
+            ) x ON e.equipment_id = x.equipment_id
+            SET e.rented_stock = COALESCE(x.qty_rented, 0),
+                e.available_stock = GREATEST(0, e.stock_quantity - e.damaged_stock - COALESCE(x.qty_rented, 0))");
 
-    // Also deduct from equipment table (rental_transaction_details)
-    $stmtEqDetails = $db->prepare("SELECT * FROM rental_transaction_details WHERE rental_id = ?");
-    $stmtEqDetails->execute([$rental_id]);
-    $eqDetails = $stmtEqDetails->fetchAll();
-
-    $stmtDeductEq = $db->prepare("UPDATE equipment SET rented_stock = rented_stock + ?, available_stock = GREATEST(0, available_stock - ?) WHERE equipment_id = ?");
-    foreach ($eqDetails as $ed) {
-        $stmtDeductEq->execute([$ed['quantity'], $ed['quantity'], $ed['equipment_id']]);
+        $db->exec("UPDATE inventory i
+            LEFT JOIN (
+                SELECT e.cabang_id, e.equipment_type_id, COALESCE(SUM(e.rented_stock), 0) AS qty_rented
+                FROM equipment e
+                WHERE e.is_deleted = 0
+                GROUP BY e.cabang_id, e.equipment_type_id
+            ) x ON i.cabang_id = x.cabang_id AND i.equipment_type_id = x.equipment_type_id
+            SET i.rented_quantity = COALESCE(x.qty_rented, 0)");
+    } catch (Exception $e) {
+        error_log("syncEquipmentStockWithActiveRentals error: " . $e->getMessage());
     }
 }
 
 /**
- * Restore inventory (rented_quantity--) and equipment (rented_stock--, available_stock++)
- * when equipment is returned (reservation period concluded or manual return).
+ * Mark items as in_use and sync equipment/inventory stock when a rental becomes 'rented'.
  */
-function restoreEquipmentInventory($rental_id, $admin_id = null, $notes = '')
+function deductEquipmentInventory($rental_id)
 {
     $db = getDB();
-    // Restore inventory table
-    $stmtDetails = $db->prepare("SELECT * FROM rental_details WHERE rental_id = ?");
-    $stmtDetails->execute([$rental_id]);
-    $details = $stmtDetails->fetchAll();
+    $db->prepare("UPDATE rental_transaction_details SET item_status = 'in_use', returned_at = NULL WHERE rental_id = ? AND item_status IN ('pending', 'cancelled')")->execute([$rental_id]);
+    syncEquipmentStockWithActiveRentals($db);
+}
 
-    $stmtRestoreInv = $db->prepare("UPDATE inventory SET rented_quantity = GREATEST(0, rented_quantity - ?) WHERE inventory_id = ?");
-    foreach ($details as $d) {
-        $stmtRestoreInv->execute([$d['quantity'], $d['inventory_id']]);
+/**
+ * Restore equipment stock when equipment is returned (reservation concluded or manual return).
+ */
+function restoreEquipmentInventory($rental_id, $admin_id = null, $notes = '', $condition = 'Good')
+{
+    $db = getDB();
+    $allowedConditions = ['Good', 'Fair', 'Damaged'];
+    if (!in_array($condition, $allowedConditions)) {
+        $condition = 'Good';
     }
 
-    // Restore equipment table
-    $stmtEqDetails = $db->prepare("SELECT * FROM rental_transaction_details WHERE rental_id = ?");
+    // Fetch items not yet returned
+    $stmtEqDetails = $db->prepare("SELECT * FROM rental_transaction_details WHERE rental_id = ? AND item_status != 'returned'");
     $stmtEqDetails->execute([$rental_id]);
     $eqDetails = $stmtEqDetails->fetchAll();
 
-    $stmtRestoreEq = $db->prepare("UPDATE equipment SET rented_stock = GREATEST(0, rented_stock - ?), available_stock = LEAST(stock_quantity - damaged_stock, available_stock + ?) WHERE equipment_id = ?");
     foreach ($eqDetails as $ed) {
-        $stmtRestoreEq->execute([$ed['quantity'], $ed['quantity'], $ed['equipment_id']]);
-        // Log return in equipment_returns
+        $db->prepare("UPDATE rental_transaction_details SET item_status = 'returned', condition_on_return = ?, return_notes = ?, returned_at = NOW() WHERE detail_id = ?")
+            ->execute([$condition, $notes ?: 'Dikembalikan', $ed['detail_id']]);
+
+        if ($condition === 'Damaged') {
+            $db->prepare("UPDATE equipment SET damaged_stock = LEAST(stock_quantity, damaged_stock + ?) WHERE equipment_id = ?")
+                ->execute([$ed['quantity'], $ed['equipment_id']]);
+        }
+
         try {
-            $stmtReturn = $db->prepare("INSERT INTO equipment_returns (rental_id, equipment_id, admin_id, quantity_returned, condition_on_return, notes) VALUES (?, ?, ?, ?, 'Good', ?)");
-            $stmtReturn->execute([$rental_id, $ed['equipment_id'], $admin_id, $ed['quantity'], $notes ?: 'Pengembalian otomatis saat periode reservasi selesai']);
+            $stmtReturn = $db->prepare("INSERT INTO equipment_returns (rental_id, equipment_id, admin_id, quantity_returned, condition_on_return, notes) VALUES (?, ?, ?, ?, ?, ?)");
+            $stmtReturn->execute([$rental_id, $ed['equipment_id'], $admin_id, $ed['quantity'], $condition, $notes ?: 'Pengembalian otomatis saat periode reservasi selesai']);
         } catch (Exception $e) {
             error_log("equipment_returns insert error: " . $e->getMessage());
         }
@@ -1841,17 +1856,89 @@ function restoreEquipmentInventory($rental_id, $admin_id = null, $notes = '')
 
     // Update rental_transactions status
     $db->prepare("UPDATE rental_transactions SET rental_status = 'returned', return_date = NOW(), updated_at = NOW() WHERE rental_id = ? AND rental_status = 'rented'")->execute([$rental_id]);
+    syncEquipmentStockWithActiveRentals($db);
+}
+
+/**
+ * PHP-level sync: auto-cancel pending unpaid reservations whose 15-minute payment window expired.
+ */
+function cancelExpiredUnpaidReservations($db = null)
+{
+    if ($db === null) {
+        $db = getDB();
+    }
+    try {
+        $stmt = $db->query("SELECT r.id, r.catatan FROM reservasi r
+            WHERE r.status = 'pending'
+              AND r.payment_status = 'unpaid'
+              AND r.created_at <= DATE_SUB(NOW(), INTERVAL 15 MINUTE)
+              AND NOT EXISTS (
+                  SELECT 1 FROM payments p
+                  WHERE p.reservasi_id = r.id AND p.status IN ('pending', 'verified')
+              )
+            LIMIT 50");
+        $expired = $stmt->fetchAll();
+
+        if (empty($expired)) {
+            return 0;
+        }
+
+        $ids = [];
+        foreach ($expired as $row) {
+            $newNote = trim((string) $row['catatan']);
+            $expireTag = '[OTOMATIS DIBATALKAN] Batas waktu pembayaran 15 menit berakhir.';
+            if (strpos($newNote, $expireTag) === false) {
+                $newNote = $newNote ? ($newNote . "\n" . $expireTag) : $expireTag;
+            }
+            $db->prepare("UPDATE reservasi SET status = 'cancelled', catatan = ?, updated_at = NOW() WHERE id = ? AND status = 'pending'")
+                ->execute([$newNote, $row['id']]);
+            $ids[] = (int) $row['id'];
+        }
+
+        if (!empty($ids)) {
+            $placeholders = implode(',', array_fill(0, count($ids), '?'));
+            $db->prepare("UPDATE rental_transaction_details rtd
+                JOIN rental_transactions rt ON rtd.rental_id = rt.rental_id
+                SET rtd.item_status = 'cancelled'
+                WHERE rt.booking_id IN ($placeholders)")->execute($ids);
+            $db->prepare("UPDATE rental_transactions SET rental_status = 'cancelled', updated_at = NOW() WHERE booking_id IN ($placeholders)")->execute($ids);
+            syncEquipmentStockWithActiveRentals($db);
+        }
+
+        return count($ids);
+    } catch (Exception $e) {
+        error_log("cancelExpiredUnpaidReservations error: " . $e->getMessage());
+        return 0;
+    }
+}
+
+/**
+ * Get remaining payment window seconds (900s = 15 minutes) if reservation is awaiting first payment upload.
+ * Returns null if countdown does not apply (already paid/confirmed/cancelled or has pending payment awaiting verification).
+ */
+function getReservationPaymentDeadlineSeconds($reservasi)
+{
+    if (($reservasi['status'] ?? '') !== 'pending' || ($reservasi['payment_status'] ?? '') !== 'unpaid') {
+        return null;
+    }
+    $db = getDB();
+    $stmt = $db->prepare("SELECT COUNT(*) FROM payments WHERE reservasi_id = ? AND status IN ('pending', 'verified')");
+    $stmt->execute([$reservasi['id']]);
+    if ((int) $stmt->fetchColumn() > 0) {
+        return null; // Has uploaded proof awaiting admin review
+    }
+
+    $createdTs = strtotime($reservasi['created_at']);
+    $deadlineTs = $createdTs + (15 * 60);
+    return max(0, $deadlineTs - time());
 }
 
 /**
  * PHP-level sync: auto-conclude confirmed reservations whose play period has ended.
- * Updates reservasi status to 'completed' and restores rented equipment inventory.
- * Called on each getDB() connection to ensure data stays consistent.
  */
 function syncConcludedReservationsAndRentals($db)
 {
     try {
-        // Find confirmed reservations whose play time has passed
         $stmt = $db->query("SELECT r.id FROM reservasi r
             WHERE r.status = 'confirmed'
             AND (r.tanggal < CURDATE() OR (r.tanggal = CURDATE() AND r.waktu_selesai <= CURTIME()))
@@ -1859,10 +1946,8 @@ function syncConcludedReservationsAndRentals($db)
         $concluded = $stmt->fetchAll();
 
         foreach ($concluded as $row) {
-            // Set reservation as completed
             $db->prepare("UPDATE reservasi SET status = 'completed', updated_at = NOW() WHERE id = ? AND status = 'confirmed'")->execute([$row['id']]);
 
-            // Check for active rental
             $stmtRental = $db->prepare("SELECT rental_id FROM rental_transactions WHERE booking_id = ? AND rental_status = 'rented'");
             $stmtRental->execute([$row['id']]);
             $rental = $stmtRental->fetch();
@@ -1874,5 +1959,533 @@ function syncConcludedReservationsAndRentals($db)
     } catch (Exception $e) {
         error_log("syncConcludedReservationsAndRentals error: " . $e->getMessage());
     }
+}
+
+// ============================================================
+// PAYMENT EDIT, DELETE & SYNC FUNCTIONS
+// ============================================================
+
+/**
+ * Recalculate reservation and linked rental status after a payment is verified, edited, or deleted.
+ */
+function syncReservasiAfterPaymentChange($reservasi_id, $admin_id = null)
+{
+    $db = getDB();
+    $res = getReservasiById($reservasi_id);
+    if (!$res) {
+        return false;
+    }
+
+    $totalDibayar = hitungTotalDibayar($reservasi_id);
+    $totalHarga = (int) $res['total_harga'];
+
+    if ($totalDibayar >= $totalHarga && $totalDibayar > 0) {
+        $newPaymentStatus = 'paid';
+    } elseif ($totalDibayar > 0) {
+        $newPaymentStatus = 'dp_paid';
+    } else {
+        $newPaymentStatus = 'unpaid';
+    }
+
+    updateReservasiPayment($reservasi_id, $newPaymentStatus, $totalDibayar);
+
+    // Sync reservation status
+    $newResStatus = $res['status'];
+    if ($totalDibayar > 0 && $res['status'] === 'pending') {
+        $newResStatus = 'confirmed';
+        $db->prepare("UPDATE reservasi SET status = 'confirmed', updated_at = NOW() WHERE id = ?")->execute([$reservasi_id]);
+    } elseif ($totalDibayar === 0 && $res['status'] === 'confirmed') {
+        $newResStatus = 'pending';
+        $db->prepare("UPDATE reservasi SET status = 'pending', updated_at = NOW() WHERE id = ?")->execute([$reservasi_id]);
+    }
+
+    // Sync linked rental transaction
+    $stmtRental = $db->prepare("SELECT * FROM rental_transactions WHERE booking_id = ?");
+    $stmtRental->execute([$reservasi_id]);
+    $rental = $stmtRental->fetch();
+
+    if ($rental) {
+        if ($totalDibayar > 0 && $newResStatus !== 'cancelled') {
+            $db->prepare("UPDATE rental_transactions SET payment_status = ?, updated_at = NOW() WHERE rental_id = ?")
+                ->execute([$newPaymentStatus, $rental['rental_id']]);
+            if (in_array($rental['rental_status'], ['pending', 'cancelled']) && $newResStatus !== 'completed') {
+                $db->prepare("UPDATE rental_transactions SET rental_status = 'rented', return_date = NULL, updated_at = NOW() WHERE rental_id = ?")
+                    ->execute([$rental['rental_id']]);
+                deductEquipmentInventory($rental['rental_id']);
+            }
+        } else {
+            // Unpaid or cancelled
+            $targetRentalStatus = ($newResStatus === 'cancelled') ? 'cancelled' : 'pending';
+            $targetItemStatus = ($newResStatus === 'cancelled') ? 'cancelled' : 'pending';
+            $db->prepare("UPDATE rental_transactions SET payment_status = 'unpaid', rental_status = ?, return_date = NULL, updated_at = NOW() WHERE rental_id = ?")
+                ->execute([$targetRentalStatus, $rental['rental_id']]);
+            $db->prepare("UPDATE rental_transaction_details SET item_status = ?, returned_at = NULL WHERE rental_id = ?")
+                ->execute([$targetItemStatus, $rental['rental_id']]);
+            syncEquipmentStockWithActiveRentals($db);
+        }
+    }
+
+    return true;
+}
+
+/**
+ * Edit an existing payment record (admin) with branch check and full reservation/rental sync.
+ */
+function updatePaymentRecord($payment_id, $cabang_id, $jenis, $jumlah, $status, $catatan, $admin_id, $new_bukti_path = null)
+{
+    $db = getDB();
+    $stmt = $db->prepare("SELECT p.*, l.cabang_id FROM payments p
+        JOIN reservasi r ON p.reservasi_id = r.id
+        JOIN lapangan l ON r.lapangan_id = l.id
+        WHERE p.id = ? AND l.cabang_id = ?");
+    $stmt->execute([$payment_id, $cabang_id]);
+    $existing = $stmt->fetch();
+    if (!$existing) {
+        return ['success' => false, 'message' => 'Pembayaran tidak ditemukan atau bukan milik cabang Anda.'];
+    }
+
+    if (!in_array($jenis, ['full', 'dp', 'pelunasan']) || !in_array($status, ['pending', 'verified', 'rejected'])) {
+        return ['success' => false, 'message' => 'Data jenis atau status pembayaran tidak valid.'];
+    }
+    $jumlah = (int) $jumlah;
+    if ($jumlah <= 0) {
+        return ['success' => false, 'message' => 'Jumlah pembayaran harus lebih dari 0.'];
+    }
+
+    $buktiPath = $existing['bukti_transfer'];
+    if ($new_bukti_path) {
+        $oldFile = BASE_PATH . $existing['bukti_transfer'];
+        if ($existing['bukti_transfer'] && strpos($existing['bukti_transfer'], 'uploads/bukti_pembayaran/') === 0 && file_exists($oldFile)) {
+            @unlink($oldFile);
+        }
+        $buktiPath = $new_bukti_path;
+    }
+
+    $verifiedBy = in_array($status, ['verified', 'rejected']) ? $admin_id : null;
+    $stmtUpd = $db->prepare("UPDATE payments SET jenis = ?, jumlah = ?, status = ?, catatan_admin = ?, bukti_transfer = ?, verified_by = ?, updated_at = NOW() WHERE id = ?");
+    $stmtUpd->execute([$jenis, $jumlah, $status, $catatan, $buktiPath, $verifiedBy, $payment_id]);
+
+    syncReservasiAfterPaymentChange((int) $existing['reservasi_id'], $admin_id);
+    syncConcludedReservationsAndRentals($db);
+
+    return ['success' => true, 'message' => 'Data pembayaran #' . $payment_id . ' berhasil diperbarui dan disinkronkan.'];
+}
+
+/**
+ * Delete a payment record (admin), clean up file, sync reservation/rental/stock, optionally cancel reservation.
+ */
+function deletePaymentRecord($payment_id, $cabang_id, $admin_id = null, $also_cancel_reservasi = false)
+{
+    $db = getDB();
+    $stmt = $db->prepare("SELECT p.*, l.cabang_id FROM payments p
+        JOIN reservasi r ON p.reservasi_id = r.id
+        JOIN lapangan l ON r.lapangan_id = l.id
+        WHERE p.id = ? AND l.cabang_id = ?");
+    $stmt->execute([$payment_id, $cabang_id]);
+    $existing = $stmt->fetch();
+    if (!$existing) {
+        return ['success' => false, 'message' => 'Pembayaran tidak ditemukan atau bukan milik cabang Anda.'];
+    }
+
+    $reservasi_id = (int) $existing['reservasi_id'];
+
+    // Delete proof file if unused by other payment rows
+    if (!empty($existing['bukti_transfer']) && strpos($existing['bukti_transfer'], 'uploads/bukti_pembayaran/') === 0) {
+        $stmtRef = $db->prepare("SELECT COUNT(*) FROM payments WHERE bukti_transfer = ? AND id != ?");
+        $stmtRef->execute([$existing['bukti_transfer'], $payment_id]);
+        if ((int) $stmtRef->fetchColumn() === 0) {
+            $fullPath = BASE_PATH . $existing['bukti_transfer'];
+            if (file_exists($fullPath)) {
+                @unlink($fullPath);
+            }
+        }
+    }
+
+    $db->prepare("DELETE FROM payments WHERE id = ?")->execute([$payment_id]);
+    syncReservasiAfterPaymentChange($reservasi_id, $admin_id);
+
+    if ($also_cancel_reservasi) {
+        $res = getReservasiById($reservasi_id);
+        if ($res) {
+            $note = trim((string) $res['catatan']);
+            $tag = '[DIBATALKAN ADMIN] Pembayaran #' . $payment_id . ' dihapus.';
+            $note = $note ? ($note . "\n" . $tag) : $tag;
+            $db->prepare("UPDATE reservasi SET catatan = ? WHERE id = ?")->execute([$note, $reservasi_id]);
+            updateReservasiStatus($reservasi_id, 'cancelled');
+        }
+    }
+
+    return ['success' => true, 'message' => 'Pembayaran #' . $payment_id . ' berhasil dihapus dan status reservasi disinkronkan.'];
+}
+
+// ============================================================
+// COMPREHENSIVE RENTAL & RETURN FUNCTIONS (admin/pengembalian.php)
+// ============================================================
+
+function getRentalsByCabangDetailed($cabang_id, $status_filter = '', $tanggal_filter = '', $search = '')
+{
+    $db = getDB();
+    $where = ["l.cabang_id = ?"];
+    $params = [$cabang_id];
+
+    if ($status_filter !== '' && $status_filter !== 'all') {
+        $where[] = "rt.rental_status = ?";
+        $params[] = $status_filter;
+    }
+    if ($tanggal_filter !== '') {
+        $where[] = "r.tanggal = ?";
+        $params[] = $tanggal_filter;
+    }
+    if ($search !== '') {
+        $where[] = "(u.nama LIKE ? OR u.no_telepon LIKE ? OR l.nama LIKE ? OR rt.rental_id = ?)";
+        $s = "%$search%";
+        $params[] = $s;
+        $params[] = $s;
+        $params[] = $s;
+        $params[] = (int) preg_replace('/[^0-9]/', '', $search);
+    }
+
+    $sql = "SELECT rt.*, r.tanggal, r.waktu_mulai, r.waktu_selesai, r.durasi_jam,
+            r.total_harga as booking_total_harga, r.status as booking_status, r.payment_status as booking_payment_status,
+            l.nama as lapangan_nama, u.nama as user_nama, u.no_telepon, u.email as user_email
+        FROM rental_transactions rt
+        JOIN reservasi r ON rt.booking_id = r.id
+        JOIN lapangan l ON r.lapangan_id = l.id
+        JOIN users u ON rt.user_id = u.id
+        WHERE " . implode(' AND ', $where) . "
+        ORDER BY FIELD(rt.rental_status, 'rented', 'pending', 'returned', 'cancelled'), r.tanggal DESC, rt.created_at DESC";
+
+    $stmt = $db->prepare($sql);
+    $stmt->execute($params);
+    return $stmt->fetchAll();
+}
+
+function updateRentalItemStatus($detail_id, $cabang_id, $new_status, $admin_id, $condition = 'Good', $notes = '')
+{
+    $db = getDB();
+    $allowedStatus = ['pending', 'in_use', 'returned', 'cancelled'];
+    $allowedCond = ['Good', 'Fair', 'Damaged'];
+    if (!in_array($new_status, $allowedStatus)) {
+        return ['success' => false, 'message' => 'Status item tidak valid.'];
+    }
+    if (!in_array($condition, $allowedCond)) {
+        $condition = 'Good';
+    }
+
+    $stmt = $db->prepare("SELECT rtd.*, rt.booking_id, rt.rental_status, e.cabang_id, e.equipment_name, e.available_stock, e.damaged_stock, e.stock_quantity
+        FROM rental_transaction_details rtd
+        JOIN rental_transactions rt ON rtd.rental_id = rt.rental_id
+        JOIN equipment e ON rtd.equipment_id = e.equipment_id
+        WHERE rtd.detail_id = ? AND e.cabang_id = ?");
+    $stmt->execute([$detail_id, $cabang_id]);
+    $item = $stmt->fetch();
+    if (!$item) {
+        return ['success' => false, 'message' => 'Item sewa tidak ditemukan di cabang ini.'];
+    }
+
+    $oldStatus = $item['item_status'];
+    $oldCond = $item['condition_on_return'];
+    $qty = (int) $item['quantity'];
+
+    if ($new_status === 'in_use' && $oldStatus !== 'in_use') {
+        if ((int) $item['available_stock'] < $qty) {
+            return ['success' => false, 'message' => 'Stok tersedia (' . $item['available_stock'] . ') untuk ' . $item['equipment_name'] . ' tidak mencukupi untuk status Sedang Digunakan (' . $qty . ' unit).'];
+        }
+        // Revert damaged_stock if previously marked damaged
+        if ($oldStatus === 'returned' && $oldCond === 'Damaged') {
+            $db->prepare("UPDATE equipment SET damaged_stock = GREATEST(0, damaged_stock - ?) WHERE equipment_id = ?")
+                ->execute([$qty, $item['equipment_id']]);
+        }
+        $db->prepare("UPDATE rental_transaction_details SET item_status = 'in_use', condition_on_return = 'Good', return_notes = ?, returned_at = NULL WHERE detail_id = ?")
+            ->execute([$notes ?: null, $detail_id]);
+        $db->prepare("UPDATE rental_transactions SET rental_status = 'rented', return_date = NULL, updated_at = NOW() WHERE rental_id = ?")
+            ->execute([$item['rental_id']]);
+    } elseif ($new_status === 'returned') {
+        if ($oldStatus !== 'returned' || $oldCond !== $condition) {
+            if ($oldCond !== 'Damaged' && $condition === 'Damaged') {
+                $db->prepare("UPDATE equipment SET damaged_stock = LEAST(stock_quantity, damaged_stock + ?) WHERE equipment_id = ?")
+                    ->execute([$qty, $item['equipment_id']]);
+            } elseif ($oldCond === 'Damaged' && $condition !== 'Damaged') {
+                $db->prepare("UPDATE equipment SET damaged_stock = GREATEST(0, damaged_stock - ?) WHERE equipment_id = ?")
+                    ->execute([$qty, $item['equipment_id']]);
+            }
+        }
+        $db->prepare("UPDATE rental_transaction_details SET item_status = 'returned', condition_on_return = ?, return_notes = ?, returned_at = NOW() WHERE detail_id = ?")
+            ->execute([$condition, $notes ?: 'Dikembalikan via panel admin', $detail_id]);
+
+        if ($oldStatus !== 'returned') {
+            $db->prepare("INSERT INTO equipment_returns (rental_id, equipment_id, admin_id, quantity_returned, condition_on_return, notes) VALUES (?, ?, ?, ?, ?, ?)")
+                ->execute([$item['rental_id'], $item['equipment_id'], $admin_id, $qty, $condition, $notes ?: 'Update status item menjadi Dikembalikan']);
+        }
+
+        // Check if all items in rental are now returned
+        $stmtRem = $db->prepare("SELECT COUNT(*) FROM rental_transaction_details WHERE rental_id = ? AND item_status IN ('in_use', 'pending')");
+        $stmtRem->execute([$item['rental_id']]);
+        if ((int) $stmtRem->fetchColumn() === 0) {
+            $db->prepare("UPDATE rental_transactions SET rental_status = 'returned', return_date = NOW(), updated_at = NOW() WHERE rental_id = ?")
+                ->execute([$item['rental_id']]);
+        }
+    } else {
+        // pending or cancelled
+        if ($oldStatus === 'returned' && $oldCond === 'Damaged') {
+            $db->prepare("UPDATE equipment SET damaged_stock = GREATEST(0, damaged_stock - ?) WHERE equipment_id = ?")
+                ->execute([$qty, $item['equipment_id']]);
+        }
+        $db->prepare("UPDATE rental_transaction_details SET item_status = ?, return_notes = ?, returned_at = NULL WHERE detail_id = ?")
+            ->execute([$new_status, $notes ?: null, $detail_id]);
+        $stmtRem = $db->prepare("SELECT COUNT(*) FROM rental_transaction_details WHERE rental_id = ? AND item_status = 'in_use'");
+        $stmtRem->execute([$item['rental_id']]);
+        if ((int) $stmtRem->fetchColumn() === 0) {
+            $db->prepare("UPDATE rental_transactions SET rental_status = ?, return_date = NULL, updated_at = NOW() WHERE rental_id = ?")
+                ->execute([$new_status === 'cancelled' ? 'cancelled' : 'pending', $item['rental_id']]);
+        }
+    }
+
+    syncEquipmentStockWithActiveRentals($db);
+    return ['success' => true, 'message' => 'Status item "' . $item['equipment_name'] . '" berhasil diperbarui dan stok disinkronkan.'];
+}
+
+function updateRentalTransactionFull($rental_id, $cabang_id, $rental_status, $payment_status, $admin_id, $condition = 'Good', $notes = '', $item_quantities = [], $durasi_jam = null)
+{
+    $db = getDB();
+    if (!in_array($rental_status, ['pending', 'rented', 'returned', 'cancelled'])) {
+        return ['success' => false, 'message' => 'Status sewa tidak valid.'];
+    }
+    if (!in_array($payment_status, ['unpaid', 'dp_paid', 'paid'])) {
+        return ['success' => false, 'message' => 'Status pembayaran tidak valid.'];
+    }
+    if (!in_array($condition, ['Good', 'Fair', 'Damaged'])) {
+        $condition = 'Good';
+    }
+
+    $stmt = $db->prepare("SELECT rt.*, r.id as booking_id, r.total_harga as booking_total_harga, r.durasi_jam, r.waktu_mulai, r.tanggal, l.cabang_id
+        FROM rental_transactions rt
+        JOIN reservasi r ON rt.booking_id = r.id
+        JOIN lapangan l ON r.lapangan_id = l.id
+        WHERE rt.rental_id = ? AND l.cabang_id = ?");
+    $stmt->execute([$rental_id, $cabang_id]);
+    $rental = $stmt->fetch();
+    if (!$rental) {
+        return ['success' => false, 'message' => 'Transaksi sewa tidak ditemukan di cabang ini.'];
+    }
+
+    // Update quantities if provided and recalculate fees
+    $oldFee = (int) $rental['total_rental_fee'];
+    $details = getRentalDetailsWithEquipment($rental_id);
+    if (!empty($item_quantities)) {
+        $newTotalFee = 0;
+        foreach ($details as $d) {
+            $detailId = (int) $d['detail_id'];
+            $newQty = isset($item_quantities[$detailId]) ? max(1, (int) $item_quantities[$detailId]) : (int) $d['quantity'];
+            $oldQty = (int) $d['quantity'];
+
+            if ($rental_status === 'rented' && $newQty > $oldQty) {
+                $neededExtra = $newQty - $oldQty;
+                if ((int) $d['available_stock'] < $neededExtra) {
+                    return ['success' => false, 'message' => 'Stok tidak mencukupi untuk menambah jumlah ' . $d['equipment_name']];
+                }
+            }
+            $newSub = $newQty * (int) $d['unit_price'];
+            $newTotalFee += $newSub;
+            $db->prepare("UPDATE rental_transaction_details SET quantity = ?, subtotal = ? WHERE detail_id = ?")
+                ->execute([$newQty, $newSub, $detailId]);
+        }
+        $feeDelta = $newTotalFee - $oldFee;
+        $db->prepare("UPDATE rental_transactions SET total_rental_fee = ?, updated_at = NOW() WHERE rental_id = ?")
+            ->execute([$newTotalFee, $rental_id]);
+        if ($feeDelta !== 0) {
+            $db->prepare("UPDATE reservasi SET total_harga = GREATEST(0, total_harga + ?), updated_at = NOW() WHERE id = ?")
+                ->execute([$feeDelta, $rental['booking_id']]);
+        }
+    }
+
+    // Optional duration update on linked reservation
+    if ($durasi_jam !== null && (int) $durasi_jam > 0 && (int) $durasi_jam !== (int) $rental['durasi_jam']) {
+        $newDurasi = (int) $durasi_jam;
+        $startHour = (int) substr($rental['waktu_mulai'], 0, 2);
+        if ($startHour + $newDurasi <= 24) {
+            $newEnd = ($startHour + $newDurasi === 24) ? '24:00:00' : sprintf('%02d:00:00', $startHour + $newDurasi);
+            $oldCourtPrice = getHarga($cabang_id, $rental['tanggal'], $rental['waktu_mulai'], (int) $rental['durasi_jam']);
+            $newCourtPrice = getHarga($cabang_id, $rental['tanggal'], $rental['waktu_mulai'], $newDurasi);
+            $courtDelta = $newCourtPrice - $oldCourtPrice;
+            $db->prepare("UPDATE reservasi SET durasi_jam = ?, waktu_selesai = ?, total_harga = GREATEST(0, total_harga + ?), updated_at = NOW() WHERE id = ?")
+                ->execute([$newDurasi, $newEnd, $courtDelta, $rental['booking_id']]);
+        }
+    }
+
+    // If transitioning to rented, verify available stock for items not already in_use
+    if ($rental_status === 'rented') {
+        $freshDetails = getRentalDetailsWithEquipment($rental_id);
+        foreach ($freshDetails as $fd) {
+            if ($fd['item_status'] !== 'in_use' && (int) $fd['available_stock'] < (int) $fd['quantity']) {
+                return ['success' => false, 'message' => 'Stok tersedia untuk "' . $fd['equipment_name'] . '" tidak mencukupi (' . $fd['available_stock'] . ' tersedia, butuh ' . $fd['quantity'] . ').'];
+            }
+        }
+    }
+
+    // Update transaction header
+    $returnDateSql = ($rental_status === 'returned') ? 'NOW()' : 'NULL';
+    $db->prepare("UPDATE rental_transactions SET rental_status = ?, payment_status = ?, return_date = $returnDateSql, updated_at = NOW() WHERE rental_id = ?")
+        ->execute([$rental_status, $payment_status, $rental_id]);
+
+    // Update child item statuses cleanly
+    if ($rental_status === 'returned') {
+        restoreEquipmentInventory($rental_id, $admin_id, $notes ?: 'Dikembalikan melalui kelola transaksi sewa', $condition);
+    } elseif ($rental_status === 'rented') {
+        $db->prepare("UPDATE rental_transaction_details SET item_status = 'in_use', returned_at = NULL, return_notes = ? WHERE rental_id = ?")
+            ->execute([$notes ?: null, $rental_id]);
+        syncEquipmentStockWithActiveRentals($db);
+    } elseif ($rental_status === 'cancelled') {
+        $db->prepare("UPDATE rental_transaction_details SET item_status = 'cancelled', returned_at = NULL, return_notes = ? WHERE rental_id = ?")
+            ->execute([$notes ?: null, $rental_id]);
+        syncEquipmentStockWithActiveRentals($db);
+    } else {
+        $db->prepare("UPDATE rental_transaction_details SET item_status = 'pending', returned_at = NULL, return_notes = ? WHERE rental_id = ?")
+            ->execute([$notes ?: null, $rental_id]);
+        syncEquipmentStockWithActiveRentals($db);
+    }
+
+    return ['success' => true, 'message' => 'Transaksi sewa #RNT-' . str_pad($rental_id, 4, '0', STR_PAD_LEFT) . ' berhasil diperbarui.'];
+}
+
+function getEquipmentReturnsLogByCabang($cabang_id, $limit = 30)
+{
+    $db = getDB();
+    $stmt = $db->prepare("SELECT er.*, e.equipment_name, e.brand, rt.booking_id,
+            u.nama as customer_nama, adm.nama as admin_nama
+        FROM equipment_returns er
+        JOIN equipment e ON er.equipment_id = e.equipment_id
+        JOIN rental_transactions rt ON er.rental_id = rt.rental_id
+        JOIN users u ON rt.user_id = u.id
+        LEFT JOIN users adm ON er.admin_id = adm.id
+        WHERE e.cabang_id = ?
+        ORDER BY er.return_date DESC
+        LIMIT " . (int) $limit);
+    $stmt->execute([$cabang_id]);
+    return $stmt->fetchAll();
+}
+
+// ============================================================
+// ADMIN RESERVASI EDIT & DELETE FUNCTIONS (admin/reservasi.php)
+// ============================================================
+
+function updateReservasiAdmin($reservasi_id, $cabang_id, $data, $admin_id = null)
+{
+    $db = getDB();
+    $res = getReservasiById($reservasi_id);
+    if (!$res || (int) $res['cabang_id'] !== (int) $cabang_id) {
+        return ['success' => false, 'message' => 'Reservasi tidak ditemukan di cabang ini.'];
+    }
+
+    $lapangan_id = (int) ($data['lapangan_id'] ?? $res['lapangan_id']);
+    $tanggal = $data['tanggal'] ?? $res['tanggal'];
+    $waktu_mulai = $data['waktu_mulai'] ?? $res['waktu_mulai'];
+    if (strlen($waktu_mulai) === 5) {
+        $waktu_mulai .= ':00';
+    }
+    $durasi = max(1, (int) ($data['durasi_jam'] ?? $res['durasi_jam']));
+    $startHour = (int) substr($waktu_mulai, 0, 2);
+    if ($startHour < 8 || ($startHour + $durasi) > 24) {
+        return ['success' => false, 'message' => 'Jam main harus berada antara 08:00 dan 24:00 WIB.'];
+    }
+    $waktu_selesai = ($startHour + $durasi === 24) ? '24:00:00' : sprintf('%02d:00:00', $startHour + $durasi);
+
+    // Verify court belongs to branch
+    $stmtLap = $db->prepare("SELECT id FROM lapangan WHERE id = ? AND cabang_id = ?");
+    $stmtLap->execute([$lapangan_id, $cabang_id]);
+    if (!$stmtLap->fetch()) {
+        return ['success' => false, 'message' => 'Lapangan tidak valid untuk cabang ini.'];
+    }
+
+    $status = $data['status'] ?? $res['status'];
+    $payment_status = $data['payment_status'] ?? $res['payment_status'];
+    if (!in_array($status, ['pending', 'confirmed', 'completed', 'cancelled'])) {
+        return ['success' => false, 'message' => 'Status reservasi tidak valid.'];
+    }
+    if (!in_array($payment_status, ['unpaid', 'dp_paid', 'paid'])) {
+        return ['success' => false, 'message' => 'Status pembayaran tidak valid.'];
+    }
+
+    // Check slot conflict if not cancelled
+    if ($status !== 'cancelled') {
+        $stmtConflict = $db->prepare("SELECT COUNT(*) FROM reservasi
+            WHERE lapangan_id = ? AND tanggal = ? AND id != ? AND status != 'cancelled'
+              AND (waktu_mulai < ? AND waktu_selesai > ?)");
+        $stmtConflict->execute([$lapangan_id, $tanggal, $reservasi_id, $waktu_selesai, $waktu_mulai]);
+        if ((int) $stmtConflict->fetchColumn() > 0) {
+            return ['success' => false, 'message' => 'Slot waktu pada lapangan dan tanggal tersebut sudah dipesan!'];
+        }
+    }
+
+    // Calculate total_harga if auto-recalculate requested or omitted
+    if (!empty($data['auto_calc_price'])) {
+        $courtPrice = getHarga($cabang_id, $tanggal, $waktu_mulai, $durasi);
+        $rental = getRentalByBookingId($reservasi_id);
+        $rentalFee = $rental ? (int) $rental['total_rental_fee'] : 0;
+        $total_harga = $courtPrice + $rentalFee;
+    } else {
+        $total_harga = max(0, (int) ($data['total_harga'] ?? $res['total_harga']));
+    }
+
+    $total_dibayar = isset($data['total_dibayar']) ? max(0, (int) $data['total_dibayar']) : (int) $res['total_dibayar'];
+    if ($payment_status === 'paid' && $total_dibayar === 0) {
+        $total_dibayar = $total_harga;
+    } elseif ($payment_status === 'unpaid') {
+        $total_dibayar = 0;
+    }
+
+    $catatan = trim($data['catatan'] ?? $res['catatan'] ?? '');
+
+    $stmtUpd = $db->prepare("UPDATE reservasi
+        SET lapangan_id = ?, tanggal = ?, waktu_mulai = ?, waktu_selesai = ?, durasi_jam = ?,
+            total_harga = ?, status = ?, payment_status = ?, total_dibayar = ?, catatan = ?, updated_at = NOW()
+        WHERE id = ?");
+    $stmtUpd->execute([
+        $lapangan_id, $tanggal, $waktu_mulai, $waktu_selesai, $durasi,
+        $total_harga, $status, $payment_status, $total_dibayar, $catatan, $reservasi_id
+    ]);
+
+    // Sync associated rental transaction & inventory
+    updateReservasiStatus($reservasi_id, $status);
+
+    $rental = getRentalByBookingId($reservasi_id);
+    if ($rental) {
+        $db->prepare("UPDATE rental_transactions SET payment_status = ?, updated_at = NOW() WHERE rental_id = ?")
+            ->execute([$payment_status, $rental['rental_id']]);
+    }
+
+    return ['success' => true, 'message' => 'Reservasi #' . $reservasi_id . ' berhasil diperbarui dan disinkronkan!'];
+}
+
+function deleteReservasiAdmin($reservasi_id, $cabang_id)
+{
+    $db = getDB();
+    $res = getReservasiById($reservasi_id);
+    if (!$res || (int) $res['cabang_id'] !== (int) $cabang_id) {
+        return ['success' => false, 'message' => 'Reservasi tidak ditemukan di cabang ini.'];
+    }
+
+    // Remove payment proof files safely
+    $payments = getPaymentsByReservasi($reservasi_id);
+    foreach ($payments as $p) {
+        if (!empty($p['bukti_transfer']) && strpos($p['bukti_transfer'], 'uploads/bukti_pembayaran/') === 0) {
+            $fullPath = BASE_PATH . $p['bukti_transfer'];
+            if (file_exists($fullPath)) {
+                @unlink($fullPath);
+            }
+        }
+    }
+
+    // Cancel any rented equipment before cascade delete
+    $rental = getRentalByBookingId($reservasi_id);
+    if ($rental) {
+        $db->prepare("UPDATE rental_transaction_details SET item_status = 'cancelled' WHERE rental_id = ?")->execute([$rental['rental_id']]);
+        $db->prepare("UPDATE rental_transactions SET rental_status = 'cancelled' WHERE rental_id = ?")->execute([$rental['rental_id']]);
+    }
+
+    $db->prepare("DELETE FROM reservasi WHERE id = ?")->execute([$reservasi_id]);
+    syncEquipmentStockWithActiveRentals($db);
+
+    return ['success' => true, 'message' => 'Reservasi #' . $reservasi_id . ' berhasil dihapus permanen dan stok/jadwal telah dibebaskan.'];
 }
 ?>
