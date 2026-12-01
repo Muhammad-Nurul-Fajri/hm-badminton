@@ -1,6 +1,6 @@
 <?php
 /**
- * FILE: admin/pengembalian.php (UPGRADED)
+ * FILE: admin/pengembalian.php (POLISHED & UPGRADED)
  * FUNGSI: Monitoring Lengkap, Pembaruan Status Item/Transaksi Sewa (Sedang Digunakan / Dikembalikan),
  *         Harga & Durasi Sewa, serta Sinkronisasi Ketersediaan Stok Real-Time dengan Database.
  */
@@ -72,7 +72,7 @@ $status_filter = $_GET['status'] ?? 'all';
 $tanggal_filter = $_GET['tanggal'] ?? '';
 $search_filter = trim($_GET['q'] ?? '');
 
-// Fetch all rentals (unfiltered for global stats, and filtered for table)
+// Fetch all rentals (unfiltered for global stats, and filtered for display)
 $all_rentals = getRentalsByCabangDetailed($cabang_id, 'all', '', '');
 $rentals = getRentalsByCabangDetailed($cabang_id, $status_filter, $tanggal_filter, $search_filter);
 $branch_equipments = getEquipmentByCabang($cabang_id);
@@ -105,7 +105,7 @@ foreach ($branch_equipments as $eq) {
 function getRentalTimeStatusBadge($tanggal, $mulai, $selesai, $rentalStatus)
 {
     if ($rentalStatus === 'returned') {
-        return '<span class="badge badge-completed">✅ Sudah Selesai</span>';
+        return '<span class="badge badge-completed">✅ Selesai &amp; Kembali</span>';
     }
     if ($rentalStatus === 'cancelled') {
         return '<span class="badge badge-cancelled">❌ Dibatalkan</span>';
@@ -124,66 +124,209 @@ function getRentalTimeStatusBadge($tanggal, $mulai, $selesai, $rentalStatus)
     }
 }
 
-include __DIR__ . '/../includes/header.php';
+require_once __DIR__ . '/../includes/header.php';
 ?>
 
 <style>
-    .item-status-row {
+    .rental-cards-stack {
+        display: flex;
+        flex-direction: column;
+        gap: 18px;
+    }
+
+    .rental-card {
+        background: #ffffff;
+        border: 1px solid #E2E8F0;
+        border-radius: 16px;
+        box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+        overflow: hidden;
+        transition: box-shadow 0.2s ease, border-color 0.2s ease;
+    }
+
+    .rental-card:hover {
+        box-shadow: 0 6px 20px rgba(15, 23, 42, 0.08);
+        border-color: #CBD5E1;
+    }
+
+    .rental-card.is-active-rent {
+        border-left: 4px solid #0284C7;
+    }
+
+    .rental-card-header {
         display: flex;
         justify-content: space-between;
         align-items: center;
-        gap: 8px;
-        padding: 6px 8px;
-        margin-bottom: 6px;
+        flex-wrap: wrap;
+        gap: 14px;
+        padding: 16px 22px;
         background: #F8FAFC;
-        border: 1px solid #E2E8F0;
+        border-bottom: 1px solid #E2E8F0;
+    }
+
+    .rental-card-header-left {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        flex-wrap: wrap;
+    }
+
+    .rental-id-pill {
+        background: #0F172A;
+        color: #ffffff;
+        font-family: var(--font-mono, monospace);
+        font-size: 0.82rem;
+        font-weight: 700;
+        padding: 5px 11px;
         border-radius: 8px;
+        letter-spacing: 0.3px;
     }
-    .item-status-row:last-child { margin-bottom: 0; }
-    .sub-tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 18px; }
-    .sub-tab {
-        padding: 9px 16px;
-        border-radius: 10px;
-        background: #fff;
-        border: 1px solid #E2E8F0;
+
+    .rental-schedule-strip {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 16px;
+        padding: 12px 22px;
+        background: #ffffff;
+        border-bottom: 1px dashed #E2E8F0;
+        font-size: 0.875rem;
         color: #475569;
-        text-decoration: none;
-        font-weight: 600;
-        font-size: 0.9rem;
-        transition: all 0.2s;
     }
-    .sub-tab.active {
-        background: var(--primary, #E11D48);
-        color: #fff;
-        border-color: var(--primary, #E11D48);
+
+    .rental-schedule-strip .meta-item {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
     }
-    .badge-item-inuse { background: #DBEAFE; color: #1D4ED8; padding: 3px 8px; border-radius: 999px; font-size: 0.72rem; font-weight: 700; }
-    .badge-item-returned { background: #DCFCE7; color: #15803D; padding: 3px 8px; border-radius: 999px; font-size: 0.72rem; font-weight: 700; }
-    .badge-item-pending { background: #FEF3C7; color: #B45309; padding: 3px 8px; border-radius: 999px; font-size: 0.72rem; font-weight: 700; }
-    .badge-item-cancelled { background: #FEE2E2; color: #B91C1C; padding: 3px 8px; border-radius: 999px; font-size: 0.72rem; font-weight: 700; }
+
+    .rental-items-table-wrap {
+        padding: 0 22px;
+    }
+
+    .rental-items-mini {
+        width: 100%;
+        border-collapse: collapse;
+    }
+
+    .rental-items-mini th {
+        font-size: 0.72rem;
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+        color: #64748B;
+        font-weight: 700;
+        padding: 10px 8px;
+        border-bottom: 1px solid #E2E8F0;
+        text-align: left;
+    }
+
+    .rental-items-mini td {
+        padding: 12px 8px;
+        border-bottom: 1px solid #F1F5F9;
+        font-size: 0.88rem;
+        vertical-align: middle;
+        color: #1E293B;
+    }
+
+    .rental-items-mini tr:last-child td {
+        border-bottom: none;
+    }
+
+    .rental-card-footer {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 12px;
+        padding: 14px 22px;
+        background: #F8FAFC;
+        border-top: 1px solid #E2E8F0;
+    }
+
+    .rental-pricing-summary {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 18px;
+        font-size: 0.88rem;
+        color: #475569;
+    }
+
+    .rental-fee-highlight {
+        font-size: 1.05rem;
+        font-weight: 800;
+        color: var(--primary, #E11D48);
+    }
+
+    .status-toggle-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 5px 12px;
+        border-radius: 999px;
+        font-size: 0.78rem;
+        font-weight: 700;
+        border: 1px solid transparent;
+        cursor: pointer;
+        transition: all 0.15s ease;
+    }
+
+    .status-toggle-btn:hover {
+        transform: translateY(-1px);
+        box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08);
+    }
+
+    .st-inuse { background: #DBEAFE; color: #1D4ED8; border-color: #BFDBFE; }
+    .st-returned { background: #DCFCE7; color: #15803D; border-color: #BBF7D0; }
+    .st-pending { background: #FEF3C7; color: #B45309; border-color: #FDE68A; }
+    .st-cancelled { background: #FEE2E2; color: #B91C1C; border-color: #FECACA; }
+
+    .stock-meter {
+        width: 110px;
+        height: 6px;
+        background: #E2E8F0;
+        border-radius: 999px;
+        overflow: hidden;
+        margin-top: 4px;
+    }
+    .stock-meter-fill {
+        height: 100%;
+        background: #10B981;
+        border-radius: 999px;
+    }
+
+    @media (max-width: 768px) {
+        .rental-card-header, .rental-schedule-strip, .rental-card-footer {
+            padding: 12px 16px;
+        }
+        .rental-items-table-wrap {
+            padding: 0 12px;
+            overflow-x: auto;
+        }
+    }
 </style>
 
-<div class="dashboard-wrapper">
-    <?php include __DIR__ . '/../includes/sidebar_admin.php'; ?>
+<div class="dashboard-layout">
+    <?php require_once __DIR__ . '/../includes/sidebar_admin.php'; ?>
 
     <main class="main-content">
-        <div class="top-bar" style="margin-bottom:20px; display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:12px;">
+        <header class="page-header">
             <div>
-                <h2><i class="bi bi-arrow-counterclockwise text-primary"></i> Kelola Sewa & Pengembalian Peralatan</h2>
-                <p style="color:#64748B; font-size:0.9rem; margin-top:2px;">Kontrol lengkap status barang (Sedang Digunakan / Dikembalikan), durasi sewa, rincian harga, kondisi alat, dan ketersediaan stok real-time.</p>
+                <h1>Pengembalian &amp; Sewa Peralatan</h1>
+                <p class="page-subtitle">Kelola status pemakaian alat, rincian harga &amp; durasi sewa, serta ketersediaan stok cabang.</p>
             </div>
-            <div style="display:flex; gap:8px; align-items:center;">
-                <span class="status-chip chip-available">Stok Tersedia Cabang: <strong><?php echo $total_stock_avail; ?></strong> Unit</span>
-                <span class="status-chip chip-rented">Sedang Digunakan: <strong><?php echo $total_stock_rented; ?></strong> Unit</span>
+            <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+                <span class="status-chip chip-available">Tersedia: <strong><?php echo $total_stock_avail; ?></strong> Unit</span>
+                <span class="status-chip chip-rented">Digunakan: <strong><?php echo $total_stock_rented; ?></strong> Unit</span>
+                <a href="<?php echo BASE_URL; ?>admin/inventory.php" class="btn btn-sm btn-secondary">⚙️ Inventaris</a>
             </div>
-        </div>
+        </header>
 
         <!-- Stat Widgets -->
         <div class="stats-grid-4">
             <div class="stat-widget-card">
                 <div class="stat-widget-icon icon-blue"><i class="bi bi-receipt-cutoff"></i></div>
                 <div class="stat-widget-info">
-                    <h4>Total Transaksi Sewa</h4>
+                    <h4>Total Transaksi</h4>
                     <div class="stat-number"><?php echo $total_rentals; ?></div>
                 </div>
             </div>
@@ -191,313 +334,318 @@ include __DIR__ . '/../includes/header.php';
                 <div class="stat-widget-icon icon-orange"><i class="bi bi-hourglass-split"></i></div>
                 <div class="stat-widget-info">
                     <h4>Sedang Digunakan</h4>
-                    <div class="stat-number"><?php echo $active_rentals; ?> <small style="font-size:0.8rem; font-weight:normal; color:#64748B;">Aktif</small></div>
+                    <div class="stat-number"><?php echo $active_rentals; ?> <small style="font-size:0.78rem; font-weight:500; color:#64748B;">Aktif</small></div>
                 </div>
             </div>
             <div class="stat-widget-card">
                 <div class="stat-widget-icon icon-green"><i class="bi bi-box-arrow-in-down-left"></i></div>
                 <div class="stat-widget-info">
-                    <h4>Sudah Dikembalikan</h4>
+                    <h4>Dikembalikan</h4>
                     <div class="stat-number"><?php echo $returned_count; ?></div>
                 </div>
             </div>
             <div class="stat-widget-card">
                 <div class="stat-widget-icon icon-purple"><i class="bi bi-wallet2"></i></div>
                 <div class="stat-widget-info">
-                    <h4>Total Pendapatan Sewa</h4>
-                    <div class="stat-number" style="font-size:1.2rem;"><?php echo formatRupiah($total_revenue); ?></div>
+                    <h4>Pendapatan Sewa</h4>
+                    <div class="stat-number" style="font-size:1.25rem;"><?php echo formatRupiah($total_revenue); ?></div>
                 </div>
             </div>
         </div>
 
         <!-- View Sub-Tabs -->
-        <div class="sub-tabs">
-            <a href="?view=transaksi&status=<?php echo urlencode($status_filter); ?>" class="sub-tab <?php echo $view_tab === 'transaksi' ? 'active' : ''; ?>">
-                🔄 Transaksi &amp; Status Item (<?php echo $total_rentals; ?>)
-            </a>
-            <a href="?view=stok" class="sub-tab <?php echo $view_tab === 'stok' ? 'active' : ''; ?>">
-                📦 Ketersediaan Stok &amp; Harga Alat (<?php echo count($branch_equipments); ?>)
-            </a>
-            <a href="?view=log" class="sub-tab <?php echo $view_tab === 'log' ? 'active' : ''; ?>">
-                📜 Riwayat Pengembalian (<?php echo count($returns_log); ?>)
-            </a>
+        <div class="content-section" style="padding:16px 20px;">
+            <div class="filter-tabs">
+                <a href="?view=transaksi&status=<?php echo urlencode($status_filter); ?>" class="tab <?php echo $view_tab === 'transaksi' ? 'active' : ''; ?>">
+                    🔄 Transaksi &amp; Status Sewa (<?php echo $total_rentals; ?>)
+                </a>
+                <a href="?view=stok" class="tab <?php echo $view_tab === 'stok' ? 'active' : ''; ?>">
+                    📦 Ketersediaan Stok &amp; Harga (<?php echo count($branch_equipments); ?>)
+                </a>
+                <a href="?view=log" class="tab <?php echo $view_tab === 'log' ? 'active' : ''; ?>">
+                    📜 Riwayat Pengembalian (<?php echo count($returns_log); ?>)
+                </a>
+            </div>
         </div>
 
         <?php if ($view_tab === 'transaksi'): ?>
             <!-- Filter Bar -->
-            <div class="card" style="border-radius:14px; margin-bottom:18px; padding:16px 20px;">
-                <form method="GET" action="" style="display:flex; gap:12px; flex-wrap:wrap; align-items:flex-end;">
+            <div class="content-section">
+                <form method="GET" action="" class="filter-form">
                     <input type="hidden" name="view" value="transaksi">
-                    <div style="flex:1; min-width:180px;">
-                        <label style="font-size:0.82rem; font-weight:600; color:#475569; display:block; margin-bottom:4px;">Cari Pelanggan / ID Rental</label>
-                        <input type="text" name="q" value="<?php echo htmlspecialchars($search_filter); ?>" placeholder="Nama, HP, Lapangan, atau ID..."
-                            style="width:100%; padding:8px 12px; border:1px solid #CBD5E1; border-radius:8px;">
-                    </div>
-                    <div style="min-width:170px;">
-                        <label style="font-size:0.82rem; font-weight:600; color:#475569; display:block; margin-bottom:4px;">Status Sewa</label>
-                        <select name="status" onchange="this.form.submit()" style="width:100%; padding:8px 12px; border:1px solid #CBD5E1; border-radius:8px;">
-                            <option value="all" <?php echo $status_filter === 'all' ? 'selected' : ''; ?>>Semua Status</option>
-                            <option value="rented" <?php echo $status_filter === 'rented' ? 'selected' : ''; ?>>🔄 Sedang Digunakan (<?php echo $active_rentals; ?>)</option>
-                            <option value="returned" <?php echo $status_filter === 'returned' ? 'selected' : ''; ?>>✅ Dikembalikan (<?php echo $returned_count; ?>)</option>
-                            <option value="pending" <?php echo $status_filter === 'pending' ? 'selected' : ''; ?>>⏳ Menunggu Bayar (<?php echo $pending_count; ?>)</option>
-                            <option value="cancelled" <?php echo $status_filter === 'cancelled' ? 'selected' : ''; ?>>❌ Dibatalkan</option>
-                        </select>
-                    </div>
-                    <div style="min-width:160px;">
-                        <label style="font-size:0.82rem; font-weight:600; color:#475569; display:block; margin-bottom:4px;">Tanggal Main</label>
-                        <input type="date" name="tanggal" value="<?php echo htmlspecialchars($tanggal_filter); ?>" onchange="this.form.submit()"
-                            style="width:100%; padding:8px 12px; border:1px solid #CBD5E1; border-radius:8px;">
-                    </div>
-                    <div style="display:flex; gap:8px;">
-                        <button type="submit" class="btn btn-primary btn-sm">🔍 Filter</button>
-                        <a href="<?php echo BASE_URL; ?>admin/pengembalian.php" class="btn btn-secondary btn-sm">Reset</a>
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label>Cari Pelanggan / Rental ID</label>
+                            <input type="text" name="q" value="<?php echo htmlspecialchars($search_filter); ?>" placeholder="Nama, No. HP, Lapangan, ID...">
+                        </div>
+                        <div class="form-group">
+                            <label>Status Sewa</label>
+                            <select name="status" onchange="this.form.submit()">
+                                <option value="all" <?php echo $status_filter === 'all' ? 'selected' : ''; ?>>Semua Status</option>
+                                <option value="rented" <?php echo $status_filter === 'rented' ? 'selected' : ''; ?>>🔄 Sedang Digunakan (<?php echo $active_rentals; ?>)</option>
+                                <option value="returned" <?php echo $status_filter === 'returned' ? 'selected' : ''; ?>>✅ Dikembalikan (<?php echo $returned_count; ?>)</option>
+                                <option value="pending" <?php echo $status_filter === 'pending' ? 'selected' : ''; ?>>⏳ Menunggu Bayar (<?php echo $pending_count; ?>)</option>
+                                <option value="cancelled" <?php echo $status_filter === 'cancelled' ? 'selected' : ''; ?>>❌ Dibatalkan</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label>Tanggal Main</label>
+                            <input type="date" name="tanggal" value="<?php echo htmlspecialchars($tanggal_filter); ?>" onchange="this.form.submit()">
+                        </div>
+                        <div class="form-group" style="display:flex; gap:8px; align-items:flex-end;">
+                            <button type="submit" class="btn btn-primary" style="flex:1;">🔍 Filter</button>
+                            <a href="<?php echo BASE_URL; ?>admin/pengembalian.php" class="btn btn-secondary">Reset</a>
+                        </div>
                     </div>
                 </form>
             </div>
 
-            <!-- Rental Transactions Table -->
-            <div class="card" style="border-radius:16px; overflow:hidden;">
-                <div class="card-header" style="background:#ffffff; border-bottom:1px solid #F1F5F9; padding:18px 24px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
-                    <h3 style="font-size:1.1rem; font-weight:700; color:#1E293B; margin:0;">Daftar Transaksi Sewa &amp; Status Per Item</h3>
-                    <?php if ($active_rentals > 0): ?>
-                        <span class="status-chip chip-rented"><i class="bi bi-exclamation-circle-fill"></i> <?php echo $active_rentals; ?> transaksi sedang digunakan</span>
-                    <?php endif; ?>
-                </div>
-                <div class="card-body" style="padding:0;">
-                    <div class="table-responsive">
-                        <table class="custom-table">
-                            <thead>
-                                <tr>
-                                    <th>ID Rental</th>
-                                    <th>Pelanggan</th>
-                                    <th>Jadwal &amp; Durasi Sewa</th>
-                                    <th style="min-width:290px;">Item Peralatan &amp; Status Per Item</th>
-                                    <th>Harga &amp; Bayar</th>
-                                    <th>Status</th>
-                                    <th style="text-align:right;">Aksi</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                <?php if (empty($rentals)): ?>
-                                    <tr>
-                                        <td colspan="7" class="text-center" style="padding:50px; color:#94A3B8;">
-                                            <i class="bi bi-inbox" style="font-size:3rem; display:block; margin-bottom:12px; color:#CBD5E1;"></i>
-                                            <strong style="font-size:1.1rem; color:#64748B;">Belum Ada Transaksi Sewa</strong><br>
-                                            <small>Coba ubah filter pencarian atau buat transaksi sewa baru.</small>
-                                        </td>
-                                    </tr>
-                                <?php else: ?>
-                                    <?php foreach ($rentals as $rent): ?>
-                                        <?php $details = getRentalDetailsWithEquipment($rent['rental_id']); ?>
-                                        <tr style="<?php echo $rent['rental_status'] === 'rented' ? 'background:#EFF6FF;' : ''; ?>">
-                                            <td>
-                                                <code style="font-size:0.85rem; color:#0F172A; font-weight:700;">#RNT-<?php echo str_pad($rent['rental_id'], 4, '0', STR_PAD_LEFT); ?></code><br>
-                                                <small style="color:#64748B;">Reservasi <a href="<?php echo BASE_URL; ?>admin/reservasi.php?sort=id&dir=ASC">#<?php echo (int) $rent['booking_id']; ?></a></small><br>
-                                                <small style="color:#94A3B8;"><?php echo date('d/m/y H:i', strtotime($rent['created_at'])); ?></small>
-                                            </td>
-                                            <td>
-                                                <div style="display:flex; align-items:center; gap:10px;">
-                                                    <div style="width:36px; height:36px; border-radius:50%; background:linear-gradient(135deg,#E11D48,#BE123C); display:flex; align-items:center; justify-content:center; color:white; font-size:0.8rem; font-weight:700; flex-shrink:0;">
-                                                        <?php echo strtoupper(substr($rent['user_nama'], 0, 1)); ?>
-                                                    </div>
-                                                    <div>
-                                                        <strong style="color:#0F172A; font-size:0.95rem;"><?php echo htmlspecialchars($rent['user_nama']); ?></strong><br>
-                                                        <small style="color:#64748B;"><i class="bi bi-telephone-fill" style="font-size:0.7rem;"></i> <?php echo htmlspecialchars($rent['no_telepon']); ?></small>
-                                                    </div>
-                                                </div>
-                                            </td>
-                                            <td>
-                                                <strong style="color:#334155; font-size:0.9rem;"><?php echo htmlspecialchars($rent['lapangan_nama']); ?></strong><br>
-                                                <small style="color:#475569;">
-                                                    <i class="bi bi-calendar3"></i> <?php echo formatTanggal($rent['tanggal']); ?><br>
-                                                    <i class="bi bi-clock"></i> <?php echo substr($rent['waktu_mulai'], 0, 5); ?> — <?php echo substr($rent['waktu_selesai'], 0, 5); ?> WIB
-                                                    (<strong><?php echo (int) $rent['durasi_jam']; ?> Jam</strong>)
-                                                </small>
-                                                <div style="margin-top:4px;">
-                                                    <?php echo getRentalTimeStatusBadge($rent['tanggal'], $rent['waktu_mulai'], $rent['waktu_selesai'], $rent['rental_status']); ?>
-                                                </div>
-                                            </td>
-                                            <td>
-                                                <?php if (!empty($details)): ?>
-                                                    <?php foreach ($details as $d): ?>
-                                                        <?php
-                                                        $st = $d['item_status'] ?? 'pending';
-                                                        $stClass = 'badge-item-pending';
-                                                        $stText = '⏳ Menunggu';
-                                                        if ($st === 'in_use') { $stClass = 'badge-item-inuse'; $stText = '🔄 Sedang Digunakan'; }
-                                                        elseif ($st === 'returned') { $stClass = 'badge-item-returned'; $stText = '✅ Dikembalikan'; }
-                                                        elseif ($st === 'cancelled') { $stClass = 'badge-item-cancelled'; $stText = '❌ Dibatalkan'; }
-                                                        ?>
-                                                        <div class="item-status-row">
-                                                            <div>
-                                                                <div style="font-size:0.86rem; font-weight:600; color:#1E293B;">
-                                                                    <?php echo htmlspecialchars($d['equipment_name']); ?>
-                                                                    <span style="color:#64748B;">x<?php echo (int) $d['quantity']; ?></span>
-                                                                </div>
-                                                                <small style="color:#64748B;">
-                                                                    <?php echo formatRupiah($d['unit_price']); ?>/sesi · Sub: <strong><?php echo formatRupiah($d['subtotal']); ?></strong>
-                                                                    · Stok ready: <strong><?php echo (int) ($d['available_stock'] ?? 0); ?></strong>
-                                                                </small><br>
-                                                                <span class="<?php echo $stClass; ?>"><?php echo $stText; ?></span>
-                                                                <?php if ($st === 'returned' && !empty($d['condition_on_return'])): ?>
-                                                                    <small style="color:#64748B;">(Kondisi: <?php echo htmlspecialchars($d['condition_on_return']); ?>)</small>
-                                                                <?php endif; ?>
-                                                            </div>
-                                                            <?php if (!empty($d['detail_id']) && isset($d['equipment_id'])): ?>
-                                                                <button type="button" class="btn btn-sm btn-secondary"
-                                                                    style="padding:4px 8px; font-size:0.75rem; white-space:nowrap;"
-                                                                    onclick='showItemStatusModal(<?php echo htmlspecialchars(json_encode($d), ENT_QUOTES, "UTF-8"); ?>)'>
-                                                                    🔄 Status
-                                                                </button>
-                                                            <?php endif; ?>
-                                                        </div>
-                                                    <?php endforeach; ?>
-                                                <?php else: ?>
-                                                    <small style="color:#94A3B8; font-style:italic;">Detail tidak tersedia</small>
-                                                <?php endif; ?>
-                                            </td>
-                                            <td>
-                                                <div style="font-size:0.8rem; color:#64748B;">Biaya Alat:</div>
-                                                <strong style="color:#E11D48; font-size:1rem;"><?php echo formatRupiah($rent['total_rental_fee']); ?></strong><br>
-                                                <small style="color:#64748B;">Total Tagihan Booking: <?php echo formatRupiah($rent['booking_total_harga']); ?></small><br>
-                                                <span class="badge <?php echo getPaymentStatusBadgeClass($rent['payment_status']); ?>" style="margin-top:4px;">
-                                                    <?php echo getPaymentStatusLabel($rent['payment_status']); ?>
-                                                </span>
-                                            </td>
-                                            <td>
-                                                <?php if ($rent['rental_status'] === 'rented'): ?>
-                                                    <span class="status-chip chip-rented"><i class="bi bi-arrow-repeat"></i> Sedang Digunakan</span>
-                                                <?php elseif ($rent['rental_status'] === 'returned'): ?>
-                                                    <span class="status-chip chip-available"><i class="bi bi-check-circle-fill"></i> Dikembalikan</span>
-                                                    <?php if (!empty($rent['return_date'])): ?>
-                                                        <br><small style="color:#64748B;"><?php echo date('d M Y H:i', strtotime($rent['return_date'])); ?></small>
-                                                    <?php endif; ?>
-                                                <?php elseif ($rent['rental_status'] === 'pending'): ?>
-                                                    <span class="status-chip chip-maintenance"><i class="bi bi-hourglass-split"></i> Menunggu Bayar</span>
-                                                <?php else: ?>
-                                                    <span class="status-chip chip-unavailable"><i class="bi bi-x-circle-fill"></i> Dibatalkan</span>
-                                                <?php endif; ?>
-                                            </td>
-                                            <td style="text-align:right; white-space:nowrap;">
-                                                <div style="display:flex; flex-direction:column; gap:6px; align-items:flex-end;">
-                                                    <?php if ($rent['rental_status'] === 'rented'): ?>
-                                                        <button type="button" class="btn btn-sm btn-success"
-                                                            onclick='showQuickReturnModal(<?php echo (int) $rent["rental_id"]; ?>, <?php echo htmlspecialchars(json_encode($rent["user_nama"]), ENT_QUOTES, "UTF-8"); ?>)'>
-                                                            <i class="bi bi-check-circle-fill"></i> Kembalikan Semua
-                                                        </button>
-                                                    <?php endif; ?>
-                                                    <button type="button" class="btn btn-sm btn-primary"
-                                                        onclick='showManageRentalModal(<?php echo htmlspecialchars(json_encode(["rental" => $rent, "details" => $details]), ENT_QUOTES, "UTF-8"); ?>)'>
-                                                        ✏️ Kelola / Edit Sewa
-                                                    </button>
-                                                </div>
-                                            </td>
-                                        </tr>
-                                    <?php endforeach; ?>
-                                <?php endif; ?>
-                            </tbody>
-                        </table>
+            <!-- Clean Card-Based Rental List -->
+            <?php if (empty($rentals)): ?>
+                <div class="content-section">
+                    <div class="empty-state">
+                        <span>📦</span>
+                        <p>Belum ada transaksi sewa yang sesuai filter.</p>
                     </div>
                 </div>
-            </div>
+            <?php else: ?>
+                <div class="rental-cards-stack">
+                    <?php foreach ($rentals as $rent): ?>
+                        <?php $details = getRentalDetailsWithEquipment($rent['rental_id']); ?>
+                        <div class="rental-card <?php echo $rent['rental_status'] === 'rented' ? 'is-active-rent' : ''; ?>">
+                            <!-- Card Header -->
+                            <div class="rental-card-header">
+                                <div class="rental-card-header-left">
+                                    <span class="rental-id-pill">#RNT-<?php echo str_pad($rent['rental_id'], 4, '0', STR_PAD_LEFT); ?></span>
+                                    <div class="user-cell">
+                                        <div class="user-avatar-sm"><?php echo strtoupper(substr($rent['user_nama'], 0, 1)); ?></div>
+                                        <div>
+                                            <strong style="color:#0F172A; font-size:0.95rem;"><?php echo htmlspecialchars($rent['user_nama']); ?></strong>
+                                            <small style="display:block; color:#64748B;">📱 <?php echo htmlspecialchars($rent['no_telepon']); ?> · Reservasi <a href="<?php echo BASE_URL; ?>admin/reservasi.php?sort=id&dir=ASC">#<?php echo (int) $rent['booking_id']; ?></a></small>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                                    <?php if ($rent['rental_status'] === 'rented'): ?>
+                                        <span class="status-chip chip-rented"><i class="bi bi-arrow-repeat"></i> Sedang Digunakan</span>
+                                    <?php elseif ($rent['rental_status'] === 'returned'): ?>
+                                        <span class="status-chip chip-available"><i class="bi bi-check-circle-fill"></i> Dikembalikan</span>
+                                    <?php elseif ($rent['rental_status'] === 'pending'): ?>
+                                        <span class="status-chip chip-maintenance"><i class="bi bi-hourglass-split"></i> Menunggu Bayar</span>
+                                    <?php else: ?>
+                                        <span class="status-chip chip-unavailable"><i class="bi bi-x-circle-fill"></i> Dibatalkan</span>
+                                    <?php endif; ?>
+
+                                    <?php echo getRentalTimeStatusBadge($rent['tanggal'], $rent['waktu_mulai'], $rent['waktu_selesai'], $rent['rental_status']); ?>
+                                </div>
+                            </div>
+
+                            <!-- Schedule & Duration Strip -->
+                            <div class="rental-schedule-strip">
+                                <span class="meta-item">🏸 <strong><?php echo htmlspecialchars($rent['lapangan_nama']); ?></strong></span>
+                                <span class="meta-item">📅 <?php echo formatTanggal($rent['tanggal']); ?></span>
+                                <span class="meta-item">⏰ <?php echo substr($rent['waktu_mulai'], 0, 5); ?> – <?php echo substr($rent['waktu_selesai'], 0, 5); ?> WIB</span>
+                                <span class="meta-item">⏱️ Durasi: <strong><?php echo (int) $rent['durasi_jam']; ?> Jam</strong></span>
+                                <span class="meta-item" style="margin-left:auto; color:#94A3B8; font-size:0.8rem;">Dibuat: <?php echo date('d M Y H:i', strtotime($rent['created_at'])); ?></span>
+                            </div>
+
+                            <!-- Per-Item Details Table -->
+                            <div class="rental-items-table-wrap">
+                                <?php if (empty($details)): ?>
+                                    <p style="padding:14px 8px; color:#94A3B8; font-style:italic; margin:0;">Detail item peralatan tidak tersedia.</p>
+                                <?php else: ?>
+                                    <table class="rental-items-mini">
+                                        <thead>
+                                            <tr>
+                                                <th>Peralatan</th>
+                                                <th>Qty</th>
+                                                <th>Harga / Sesi</th>
+                                                <th>Subtotal</th>
+                                                <th>Stok Cabang</th>
+                                                <th style="text-align:right;">Status Item (Klik untuk Ubah)</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            <?php foreach ($details as $d): ?>
+                                                <?php
+                                                $st = $d['item_status'] ?? 'pending';
+                                                $btnCls = 'st-pending';
+                                                $stLabel = '⏳ Menunggu';
+                                                if ($st === 'in_use') { $btnCls = 'st-inuse'; $stLabel = '🔄 Sedang Digunakan'; }
+                                                elseif ($st === 'returned') { $btnCls = 'st-returned'; $stLabel = '✅ Dikembalikan'; }
+                                                elseif ($st === 'cancelled') { $btnCls = 'st-cancelled'; $stLabel = '❌ Dibatalkan'; }
+                                                ?>
+                                                <tr>
+                                                    <td>
+                                                        <strong><?php echo htmlspecialchars($d['equipment_name']); ?></strong>
+                                                        <?php if (!empty($d['brand'])): ?>
+                                                            <small style="color:#64748B;">· <?php echo htmlspecialchars($d['brand']); ?></small>
+                                                        <?php endif; ?>
+                                                        <?php if ($st === 'returned' && !empty($d['condition_on_return'])): ?>
+                                                            <small style="display:block; color:#64748B;">Kondisi kembali: <strong><?php echo htmlspecialchars($d['condition_on_return']); ?></strong></small>
+                                                        <?php endif; ?>
+                                                    </td>
+                                                    <td><strong><?php echo (int) $d['quantity']; ?></strong> unit</td>
+                                                    <td><?php echo formatRupiah($d['unit_price']); ?></td>
+                                                    <td><strong><?php echo formatRupiah($d['subtotal']); ?></strong></td>
+                                                    <td>
+                                                        <span style="color:#16A34A; font-weight:700;"><?php echo (int) ($d['available_stock'] ?? 0); ?></span>
+                                                        <span style="color:#94A3B8;">/ <?php echo (int) ($d['stock_quantity'] ?? 0); ?> ready</span>
+                                                    </td>
+                                                    <td style="text-align:right;">
+                                                        <?php if (!empty($d['detail_id']) && isset($d['equipment_id'])): ?>
+                                                            <button type="button" class="status-toggle-btn <?php echo $btnCls; ?>"
+                                                                title="Klik untuk ubah status item ini"
+                                                                onclick='showItemStatusModal(<?php echo htmlspecialchars(json_encode($d), ENT_QUOTES, "UTF-8"); ?>)'>
+                                                                <?php echo $stLabel; ?> <i class="bi bi-pencil-square" style="font-size:0.72rem; opacity:0.75;"></i>
+                                                            </button>
+                                                        <?php else: ?>
+                                                            <span class="status-toggle-btn <?php echo $btnCls; ?>"><?php echo $stLabel; ?></span>
+                                                        <?php endif; ?>
+                                                    </td>
+                                                </tr>
+                                            <?php endforeach; ?>
+                                        </tbody>
+                                    </table>
+                                <?php endif; ?>
+                            </div>
+
+                            <!-- Card Footer: Pricing & Main Actions -->
+                            <div class="rental-card-footer">
+                                <div class="rental-pricing-summary">
+                                    <span>Biaya Sewa Alat: <span class="rental-fee-highlight"><?php echo formatRupiah($rent['total_rental_fee']); ?></span></span>
+                                    <span>Total Booking (Lapangan + Alat): <strong><?php echo formatRupiah($rent['booking_total_harga']); ?></strong></span>
+                                    <span class="badge <?php echo getPaymentStatusBadgeClass($rent['payment_status']); ?>">
+                                        <?php echo getPaymentStatusLabel($rent['payment_status']); ?>
+                                    </span>
+                                    <?php if ($rent['rental_status'] === 'returned' && !empty($rent['return_date'])): ?>
+                                        <small style="color:#15803D; font-weight:600;">✓ Kembali: <?php echo date('d M Y H:i', strtotime($rent['return_date'])); ?></small>
+                                    <?php endif; ?>
+                                </div>
+                                <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                                    <?php if ($rent['rental_status'] === 'rented'): ?>
+                                        <button type="button" class="btn btn-sm btn-success"
+                                            onclick='showQuickReturnModal(<?php echo (int) $rent["rental_id"]; ?>, <?php echo htmlspecialchars(json_encode($rent["user_nama"]), ENT_QUOTES, "UTF-8"); ?>)'>
+                                            ✅ Kembalikan Semua
+                                        </button>
+                                    <?php endif; ?>
+                                    <button type="button" class="btn btn-sm btn-primary"
+                                        onclick='showManageRentalModal(<?php echo htmlspecialchars(json_encode(["rental" => $rent, "details" => $details]), ENT_QUOTES, "UTF-8"); ?>)'>
+                                        ✏️ Kelola / Edit Sewa
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    <?php endforeach; ?>
+                </div>
+            <?php endif; ?>
 
         <?php elseif ($view_tab === 'stok'): ?>
             <!-- Branch Equipment Stock & Pricing Overview -->
-            <div class="card" style="border-radius:16px; overflow:hidden;">
-                <div class="card-header" style="background:#fff; border-bottom:1px solid #F1F5F9; padding:18px 24px; display:flex; justify-content:space-between; align-items:center;">
-                    <h3 style="font-size:1.1rem; font-weight:700; color:#1E293B; margin:0;">Stok &amp; Harga Sewa Peralatan Cabang (Real-Time)</h3>
-                    <a href="<?php echo BASE_URL; ?>admin/inventory.php" class="btn btn-sm btn-secondary">⚙️ Kelola Inventaris</a>
+            <div class="content-section">
+                <div class="section-header">
+                    <h2>📦 Ketersediaan Stok &amp; Tarif Sewa Peralatan Cabang</h2>
+                    <a href="<?php echo BASE_URL; ?>admin/inventory.php" class="btn btn-sm btn-secondary">⚙️ Kelola Master Inventaris</a>
                 </div>
-                <div class="card-body" style="padding:0;">
-                    <div class="table-responsive">
-                        <table class="custom-table">
-                            <thead>
+                <div class="table-responsive">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th>ID</th>
+                                <th>Peralatan</th>
+                                <th>Kategori &amp; Merek</th>
+                                <th>Harga / Sesi</th>
+                                <th>Ketersediaan Stok</th>
+                                <th>Digunakan</th>
+                                <th>Rusak</th>
+                                <th>Status Alat</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <?php foreach ($branch_equipments as $eq): ?>
+                                <?php
+                                $totalSt = max(1, (int) $eq['stock_quantity']);
+                                $availSt = (int) $eq['available_stock'];
+                                $pct = min(100, round(($availSt / $totalSt) * 100));
+                                ?>
                                 <tr>
-                                    <th>ID</th>
-                                    <th>Nama Peralatan</th>
-                                    <th>Kategori &amp; Merek</th>
-                                    <th>Harga / Sesi</th>
-                                    <th>Total Stok</th>
-                                    <th>Tersedia</th>
-                                    <th>Sedang Digunakan</th>
-                                    <th>Rusak</th>
-                                    <th>Status</th>
+                                    <td><strong>#<?php echo (int) $eq['equipment_id']; ?></strong></td>
+                                    <td>
+                                        <strong><?php echo htmlspecialchars($eq['equipment_name']); ?></strong><br>
+                                        <small style="color:#64748B;">Kondisi: <?php echo htmlspecialchars($eq['equipment_condition']); ?></small>
+                                    </td>
+                                    <td>
+                                        <span class="badge badge-info"><?php echo htmlspecialchars($eq['category']); ?></span>
+                                        <small style="color:#64748B; display:block; margin-top:2px;"><?php echo htmlspecialchars($eq['brand']); ?></small>
+                                    </td>
+                                    <td><strong><?php echo formatRupiah($eq['rental_price_per_session']); ?></strong></td>
+                                    <td>
+                                        <strong><?php echo $availSt; ?></strong> / <?php echo (int) $eq['stock_quantity']; ?> unit
+                                        <div class="stock-meter"><div class="stock-meter-fill" style="width:<?php echo $pct; ?>%;"></div></div>
+                                    </td>
+                                    <td><span class="status-chip chip-rented"><?php echo (int) $eq['rented_stock']; ?> unit</span></td>
+                                    <td><span class="status-chip chip-unavailable"><?php echo (int) $eq['damaged_stock']; ?> unit</span></td>
+                                    <td>
+                                        <span class="status-chip <?php echo $eq['equipment_status'] === 'Available' ? 'chip-available' : 'chip-maintenance'; ?>">
+                                            <?php echo htmlspecialchars($eq['equipment_status']); ?>
+                                        </span>
+                                    </td>
                                 </tr>
-                            </thead>
-                            <tbody>
-                                <?php foreach ($branch_equipments as $eq): ?>
-                                    <tr>
-                                        <td>#<?php echo (int) $eq['equipment_id']; ?></td>
-                                        <td>
-                                            <strong><?php echo htmlspecialchars($eq['equipment_name']); ?></strong><br>
-                                            <small style="color:#64748B;">Kondisi: <?php echo htmlspecialchars($eq['equipment_condition']); ?></small>
-                                        </td>
-                                        <td><?php echo htmlspecialchars($eq['category']); ?> · <?php echo htmlspecialchars($eq['brand']); ?></td>
-                                        <td><strong><?php echo formatRupiah($eq['rental_price_per_session']); ?></strong></td>
-                                        <td><?php echo (int) $eq['stock_quantity']; ?></td>
-                                        <td><span class="status-chip chip-available"><strong><?php echo (int) $eq['available_stock']; ?></strong></span></td>
-                                        <td><span class="status-chip chip-rented"><strong><?php echo (int) $eq['rented_stock']; ?></strong></span></td>
-                                        <td><span class="status-chip chip-unavailable"><strong><?php echo (int) $eq['damaged_stock']; ?></strong></span></td>
-                                        <td><?php echo htmlspecialchars($eq['equipment_status']); ?></td>
-                                    </tr>
-                                <?php endforeach; ?>
-                            </tbody>
-                        </table>
-                    </div>
+                            <?php endforeach; ?>
+                        </tbody>
+                    </table>
                 </div>
             </div>
 
         <?php else: ?>
             <!-- Equipment Returns Audit Log -->
-            <div class="card" style="border-radius:16px; overflow:hidden;">
-                <div class="card-header" style="background:#fff; border-bottom:1px solid #F1F5F9; padding:18px 24px;">
-                    <h3 style="font-size:1.1rem; font-weight:700; color:#1E293B; margin:0;">Riwayat Log Pengembalian Peralatan</h3>
+            <div class="content-section">
+                <div class="section-header">
+                    <h2>📜 Riwayat Log Pengembalian Peralatan</h2>
                 </div>
-                <div class="card-body" style="padding:0;">
-                    <div class="table-responsive">
-                        <table class="custom-table">
-                            <thead>
-                                <tr>
-                                    <th>Log ID</th>
-                                    <th>Waktu Kembali</th>
-                                    <th>ID Rental / Booking</th>
-                                    <th>Pelanggan</th>
-                                    <th>Peralatan</th>
-                                    <th>Qty</th>
-                                    <th>Kondisi</th>
-                                    <th>Diproses Oleh</th>
-                                    <th>Catatan</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                <?php if (empty($returns_log)): ?>
-                                    <tr><td colspan="9" class="text-center" style="padding:40px; color:#94A3B8;">Belum ada riwayat pengembalian tercatat.</td></tr>
-                                <?php else: ?>
-                                    <?php foreach ($returns_log as $log): ?>
-                                        <tr>
-                                            <td>#RET-<?php echo (int) $log['return_id']; ?></td>
-                                            <td><?php echo date('d M Y H:i', strtotime($log['return_date'])); ?></td>
-                                            <td><code>#RNT-<?php echo str_pad($log['rental_id'], 4, '0', STR_PAD_LEFT); ?></code> (#<?php echo (int) $log['booking_id']; ?>)</td>
-                                            <td><?php echo htmlspecialchars($log['customer_nama']); ?></td>
-                                            <td><strong><?php echo htmlspecialchars($log['equipment_name']); ?></strong> <small>(<?php echo htmlspecialchars($log['brand']); ?>)</small></td>
-                                            <td><strong><?php echo (int) $log['quantity_returned']; ?></strong></td>
-                                            <td>
-                                                <?php if ($log['condition_on_return'] === 'Good'): ?>
-                                                    <span class="status-chip chip-available">Good</span>
-                                                <?php elseif ($log['condition_on_return'] === 'Fair'): ?>
-                                                    <span class="status-chip chip-maintenance">Fair</span>
-                                                <?php else: ?>
-                                                    <span class="status-chip chip-unavailable">Damaged</span>
-                                                <?php endif; ?>
-                                            </td>
-                                            <td><?php echo htmlspecialchars($log['admin_nama'] ?? 'Sistem Otomatis'); ?></td>
-                                            <td><?php echo htmlspecialchars($log['notes'] ?? '-'); ?></td>
-                                        </tr>
-                                    <?php endforeach; ?>
-                                <?php endif; ?>
-                            </tbody>
-                        </table>
-                    </div>
+                <div class="table-responsive">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th>Log ID</th>
+                                <th>Waktu Kembali</th>
+                                <th>ID Rental / Booking</th>
+                                <th>Pelanggan</th>
+                                <th>Peralatan</th>
+                                <th>Qty</th>
+                                <th>Kondisi</th>
+                                <th>Diproses Oleh</th>
+                                <th>Catatan</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <?php if (empty($returns_log)): ?>
+                                <tr><td colspan="9" class="text-center" style="padding:40px; color:#94A3B8;">Belum ada riwayat pengembalian tercatat.</td></tr>
+                            <?php else: ?>
+                                <?php foreach ($returns_log as $log): ?>
+                                    <tr>
+                                        <td><strong>#RET-<?php echo (int) $log['return_id']; ?></strong></td>
+                                        <td><?php echo date('d M Y H:i', strtotime($log['return_date'])); ?></td>
+                                        <td><code>#RNT-<?php echo str_pad($log['rental_id'], 4, '0', STR_PAD_LEFT); ?></code> (#<?php echo (int) $log['booking_id']; ?>)</td>
+                                        <td><?php echo htmlspecialchars($log['customer_nama']); ?></td>
+                                        <td><strong><?php echo htmlspecialchars($log['equipment_name']); ?></strong> <small style="color:#64748B;">(<?php echo htmlspecialchars($log['brand']); ?>)</small></td>
+                                        <td><strong><?php echo (int) $log['quantity_returned']; ?></strong></td>
+                                        <td>
+                                            <?php if ($log['condition_on_return'] === 'Good'): ?>
+                                                <span class="status-chip chip-available">Good</span>
+                                            <?php elseif ($log['condition_on_return'] === 'Fair'): ?>
+                                                <span class="status-chip chip-maintenance">Fair</span>
+                                            <?php else: ?>
+                                                <span class="status-chip chip-unavailable">Damaged</span>
+                                            <?php endif; ?>
+                                        </td>
+                                        <td><?php echo htmlspecialchars($log['admin_nama'] ?? 'Sistem Otomatis'); ?></td>
+                                        <td><?php echo htmlspecialchars($log['notes'] ?? '-'); ?></td>
+                                    </tr>
+                                <?php endforeach; ?>
+                            <?php endif; ?>
+                        </tbody>
+                    </table>
                 </div>
             </div>
         <?php endif; ?>
@@ -508,7 +656,7 @@ include __DIR__ . '/../includes/header.php';
 <div id="quickReturnModal" class="modal-overlay" style="display:none;">
     <div class="modal-box">
         <h3>✅ Proses Pengembalian Semua Peralatan</h3>
-        <p id="qr_info" style="color:#475569; margin-bottom:14px;"></p>
+        <p id="qr_info"></p>
         <form method="POST">
             <?php echo csrfInput(); ?>
             <input type="hidden" name="rental_id" id="qr_rental_id">
@@ -536,7 +684,7 @@ include __DIR__ . '/../includes/header.php';
 <div id="itemStatusModal" class="modal-overlay" style="display:none;">
     <div class="modal-box">
         <h3>🔄 Ubah Status Item Peralatan</h3>
-        <p id="is_item_info" style="color:#475569; margin-bottom:14px;"></p>
+        <p id="is_item_info"></p>
         <form method="POST">
             <?php echo csrfInput(); ?>
             <input type="hidden" name="detail_id" id="is_detail_id">
@@ -573,7 +721,7 @@ include __DIR__ . '/../includes/header.php';
 <div id="manageRentalModal" class="modal-overlay" style="display:none;">
     <div class="modal-box modal-lg">
         <h3>✏️ Kelola Detail &amp; Status Transaksi Sewa <span id="mr_title_id"></span></h3>
-        <p id="mr_context" style="color:#64748B; font-size:0.9rem; margin-bottom:14px;"></p>
+        <p id="mr_context"></p>
         <form method="POST">
             <?php echo csrfInput(); ?>
             <input type="hidden" name="rental_id" id="mr_rental_id">
@@ -702,4 +850,4 @@ include __DIR__ . '/../includes/header.php';
     function closeModal(id) { document.getElementById(id).style.display = 'none'; }
 </script>
 
-<?php include __DIR__ . '/../includes/footer.php'; ?>
+<?php require_once __DIR__ . '/../includes/footer.php'; ?>
