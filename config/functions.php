@@ -838,7 +838,7 @@ function renderPagination($paginasi, $baseUrl)
 // ENHANCED ADMIN FUNCTIONS
 // ============================================================
 
-function getReservasiByCabangPaginated($cabang_id, $status = '', $tanggal = '', $lapangan_id = '', $page = 1, $perPage = 10, $sort_by = 'id', $sort_dir = 'ASC')
+function getReservasiByCabangPaginated($cabang_id, $status = '', $tanggal = '', $lapangan_id = '', $page = 1, $perPage = 10, $sort_by = 'id', $sort_dir = 'ASC', $search = '')
 {
     $where = [];
     $params = [];
@@ -859,6 +859,12 @@ function getReservasiByCabangPaginated($cabang_id, $status = '', $tanggal = '', 
     if ($lapangan_id) {
         $where[] = "r.lapangan_id = ?";
         $params[] = $lapangan_id;
+    }
+    if ($search !== '') {
+        $s = "%$search%";
+        $numericId = (int) preg_replace('/[^0-9]/', '', $search);
+        $where[] = "(u.nama LIKE ? OR u.no_telepon LIKE ? OR u.email LIKE ? OR l.nama LIKE ? OR r.id = ?)";
+        $params = array_merge($params, [$s, $s, $s, $s, $numericId]);
     }
 
     // Whitelist allowed sort columns to prevent SQL injection
@@ -887,6 +893,63 @@ function getReservasiByCabangPaginated($cabang_id, $status = '', $tanggal = '', 
         ORDER BY $order_col $sort_dir";
 
     return paginate($sql, $params, $page, $perPage);
+}
+
+function getReservasiStatsByCabang($cabang_id)
+{
+    $db = getDB();
+    $stmt = $db->prepare("SELECT
+        COUNT(*) as total,
+        SUM(CASE WHEN r.status = 'pending' THEN 1 ELSE 0 END) as pending_cnt,
+        SUM(CASE WHEN r.status = 'confirmed' THEN 1 ELSE 0 END) as confirmed_cnt,
+        SUM(CASE WHEN r.status = 'completed' THEN 1 ELSE 0 END) as completed_cnt,
+        SUM(CASE WHEN r.status = 'cancelled' THEN 1 ELSE 0 END) as cancelled_cnt,
+        SUM(CASE WHEN r.tanggal = CURDATE() AND r.status != 'cancelled' THEN 1 ELSE 0 END) as today_cnt,
+        COALESCE(SUM(CASE WHEN r.payment_status = 'paid' THEN r.total_harga ELSE r.total_dibayar END), 0) as paid_revenue
+        FROM reservasi r
+        JOIN lapangan l ON r.lapangan_id = l.id
+        WHERE l.cabang_id = ?");
+    $stmt->execute([$cabang_id]);
+    $row = $stmt->fetch();
+    return $row ?: [
+        'total' => 0, 'pending_cnt' => 0, 'confirmed_cnt' => 0,
+        'completed_cnt' => 0, 'cancelled_cnt' => 0, 'today_cnt' => 0, 'paid_revenue' => 0
+    ];
+}
+
+function bulkActionReservasiAdmin($ids, $cabang_id, $action)
+{
+    if (empty($ids) || !is_array($ids)) {
+        return ['success' => false, 'message' => 'Pilih minimal satu reservasi.'];
+    }
+    $processed = 0;
+    foreach ($ids as $id) {
+        $rid = (int) $id;
+        $r = getReservasiById($rid);
+        if (!$r || (int) $r['cabang_id'] !== (int) $cabang_id) {
+            continue;
+        }
+        if ($action === 'confirm' && $r['status'] === 'pending') {
+            updateReservasiStatus($rid, 'confirmed');
+            $processed++;
+        } elseif ($action === 'complete' && $r['status'] === 'confirmed') {
+            updateReservasiStatus($rid, 'completed');
+            $processed++;
+        } elseif ($action === 'cancel' && in_array($r['status'], ['pending', 'confirmed'])) {
+            $db = getDB();
+            $cat = $r['catatan'] ? ($r['catatan'] . "\n[DIBATALKAN MASSAL ADMIN]") : "[DIBATALKAN MASSAL ADMIN]";
+            $db->prepare("UPDATE reservasi SET catatan = ? WHERE id = ?")->execute([$cat, $rid]);
+            updateReservasiStatus($rid, 'cancelled');
+            $processed++;
+        } elseif ($action === 'delete') {
+            $del = deleteReservasiAdmin($rid, $cabang_id);
+            if ($del['success']) $processed++;
+        }
+    }
+    if ($processed === 0) {
+        return ['success' => false, 'message' => 'Tidak ada reservasi yang memenuhi syarat aksi massal tersebut.'];
+    }
+    return ['success' => true, 'message' => $processed . ' reservasi berhasil diproses.'];
 }
 
 function getUsersByBranchPaginated($cabang_id, $search = '', $page = 1, $perPage = 10)
@@ -1215,7 +1278,7 @@ function getStatistikByDateRange($cabang_id, $dari, $sampai)
     return $stmt->fetch();
 }
 
-function getReservasiForExport($cabang_id, $dari = '', $sampai = '', $status = '', $lapangan_id = '', $sort_by = 'id', $sort_dir = 'ASC')
+function getReservasiForExport($cabang_id, $dari = '', $sampai = '', $status = '', $lapangan_id = '', $sort_by = 'id', $sort_dir = 'ASC', $search = '')
 {
     $db = getDB();
     $where = [];
@@ -1241,6 +1304,12 @@ function getReservasiForExport($cabang_id, $dari = '', $sampai = '', $status = '
     if ($lapangan_id) {
         $where[] = "r.lapangan_id = ?";
         $params[] = $lapangan_id;
+    }
+    if ($search !== '') {
+        $s = "%$search%";
+        $numericId = (int) preg_replace('/[^0-9]/', '', $search);
+        $where[] = "(u.nama LIKE ? OR u.no_telepon LIKE ? OR u.email LIKE ? OR l.nama LIKE ? OR r.id = ?)";
+        $params = array_merge($params, [$s, $s, $s, $s, $numericId]);
     }
 
     $allowed_sort = ['id', 'created_at', 'tanggal', 'total_harga', 'status', 'waktu_mulai', 'durasi_jam', 'user_nama'];
