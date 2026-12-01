@@ -102,25 +102,27 @@ foreach ($branch_equipments as $eq) {
     $total_stock_damaged += (int) $eq['damaged_stock'];
 }
 
-function getRentalTimeStatusBadge($tanggal, $mulai, $selesai, $rentalStatus)
-{
-    if ($rentalStatus === 'returned') {
-        return '<span class="badge badge-completed">✅ Selesai &amp; Kembali</span>';
-    }
-    if ($rentalStatus === 'cancelled') {
-        return '<span class="badge badge-cancelled">❌ Dibatalkan</span>';
-    }
-    $now = time();
-    $startTs = strtotime($tanggal . ' ' . $mulai);
-    $endHour = (int) substr($selesai, 0, 2);
-    $endTs = ($endHour === 24) ? strtotime($tanggal . ' 23:59:59') + 1 : strtotime($tanggal . ' ' . $selesai);
+if (!function_exists('getRentalTimeStatusBadge')) {
+    function getRentalTimeStatusBadge($tanggal, $mulai, $selesai, $rentalStatus)
+    {
+        if ($rentalStatus === 'returned') {
+            return '<span class="badge badge-completed">✅ Selesai &amp; Kembali</span>';
+        }
+        if ($rentalStatus === 'cancelled') {
+            return '<span class="badge badge-cancelled">❌ Dibatalkan</span>';
+        }
+        $now = time();
+        $startTs = strtotime($tanggal . ' ' . $mulai);
+        $endHour = (int) substr($selesai, 0, 2);
+        $endTs = ($endHour === 24) ? strtotime($tanggal . ' 23:59:59') + 1 : strtotime($tanggal . ' ' . $selesai);
 
-    if ($now < $startTs) {
-        return '<span class="badge badge-info">⏳ Akan Datang</span>';
-    } elseif ($now >= $startTs && $now <= $endTs) {
-        return '<span class="badge badge-confirmed">🟢 Sedang Berlangsung</span>';
-    } else {
-        return '<span class="badge badge-pending">⚠️ Melewati Batas Waktu</span>';
+        if ($now < $startTs) {
+            return '<span class="badge badge-info">⏳ Akan Datang</span>';
+        } elseif ($now >= $startTs && $now <= $endTs) {
+            return '<span class="badge badge-confirmed">🟢 Sedang Berlangsung</span>';
+        } else {
+            return '<span class="badge badge-pending">⚠️ Melewati Batas Waktu</span>';
+        }
     }
 }
 
