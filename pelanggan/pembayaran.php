@@ -1,7 +1,7 @@
 <?php
 /**
- * FILE: pelanggan/pembayaran.php ⭐ NEW
- * FUNGSI: Upload bukti pembayaran (transfer bank)
+ * FILE: pelanggan/pembayaran.php (UPGRADED)
+ * FUNGSI: Upload bukti pembayaran (transfer bank) + Validasi batas waktu 15 menit & catatan admin
  */
 
 require_once __DIR__ . '/../config/middleware.php';
@@ -19,26 +19,40 @@ if (!$reservasi || $reservasi['user_id'] != $_SESSION['user_id']) {
     redirect('pelanggan/riwayat.php');
 }
 
+if ($reservasi['status'] === 'cancelled') {
+    setFlash('Reservasi #' . $reservasi_id . ' sudah dibatalkan (termasuk karena batas waktu pembayaran 15 menit habis). Silakan buat reservasi baru.', 'error');
+    redirect('pelanggan/riwayat.php');
+}
+
+$remainingSec = getReservationPaymentDeadlineSeconds($reservasi);
+
 // Hitung sisa bayar
 $totalDibayar = hitungTotalDibayar($reservasi_id);
-$sisaBayar = $reservasi['total_harga'] - $totalDibayar;
+$sisaBayar = max(0, (int) $reservasi['total_harga'] - $totalDibayar);
 
 // Ambil riwayat pembayaran
 $payments = getPaymentsByReservasi($reservasi_id);
 
 // Proses upload
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['upload_bukti'])) {
+    // Re-check reservation expiration right before saving
+    $freshRes = getReservasiById($reservasi_id);
+    if (!$freshRes || $freshRes['status'] === 'cancelled') {
+        setFlash('Waktu pembayaran 15 menit telah habis sehingga reservasi otomatis dibatalkan.', 'error');
+        redirect('pelanggan/riwayat.php');
+    }
+
     $jenis = $_POST['jenis'] ?? 'full';
-    $jumlah = (int)($_POST['jumlah'] ?? 0);
-    
+    $jumlah = (int) ($_POST['jumlah'] ?? 0);
+
     $errors = [];
     if ($jumlah <= 0) $errors[] = 'Jumlah pembayaran harus diisi';
     if ($jumlah > $sisaBayar) $errors[] = 'Jumlah melebihi sisa tagihan';
     if (empty($_FILES['bukti_transfer']['name'])) $errors[] = 'Upload bukti transfer wajib diisi';
-    
+
     if (empty($errors)) {
         $upload = uploadBuktiPembayaran($_FILES['bukti_transfer']);
-        
+
         if (isset($upload['error'])) {
             $errors[] = $upload['error'];
         } else {
@@ -66,32 +80,41 @@ require_once __DIR__ . '/../includes/header.php';
             <h1>Upload Bukti Pembayaran</h1>
         </header>
 
+        <?php if ($remainingSec !== null): ?>
+            <div class="alert alert-warning" style="background:#FEF3C7; border:1px solid #FDE68A; color:#92400E; padding:12px 16px; border-radius:10px; margin-bottom:18px; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px;">
+                <span>⏱️ <strong>Sisa Waktu Pembayaran:</strong> Selesaikan unggah bukti transfer sebelum waktu habis agar reservasi tidak dibatalkan otomatis.</span>
+                <strong id="payDeadlineTimer" data-remaining="<?php echo (int) $remainingSec; ?>" style="font-size:1.15rem; color:#B45309;">
+                    <?php echo sprintf('%02d:%02d', floor($remainingSec / 60), $remainingSec % 60); ?>
+                </strong>
+            </div>
+        <?php endif; ?>
+
         <!-- Detail Reservasi -->
         <div class="content-section">
-            <h2>Detail Reservasi</h2>
+            <h2>Detail Reservasi #<?php echo (int) $reservasi['id']; ?></h2>
             <div class="detail-grid">
                 <div class="detail-item">
                     <label>Cabang</label>
-                    <p><?php echo $reservasi['cabang_nama']; ?></p>
+                    <p><?php echo htmlspecialchars($reservasi['cabang_nama']); ?></p>
                 </div>
                 <div class="detail-item">
                     <label>Lapangan</label>
-                    <p><?php echo $reservasi['lapangan_nama']; ?></p>
+                    <p><?php echo htmlspecialchars($reservasi['lapangan_nama']); ?></p>
                 </div>
                 <div class="detail-item">
                     <label>Tanggal</label>
-                    <p><?php echo getHariIndo($reservasi['tanggal']) . ', ' . formatTanggal($reservasi['tanggal']); ?></p>
+                    <p><?php echo htmlspecialchars(getHariIndo($reservasi['tanggal']) . ', ' . formatTanggal($reservasi['tanggal'])); ?></p>
                 </div>
                 <div class="detail-item">
                     <label>Waktu</label>
-                    <p><?php echo substr($reservasi['waktu_mulai'], 0, 5); ?> - <?php echo substr($reservasi['waktu_selesai'], 0, 5); ?> (<?php echo $reservasi['durasi_jam']; ?> jam)</p>
+                    <p><?php echo substr($reservasi['waktu_mulai'], 0, 5); ?> - <?php echo substr($reservasi['waktu_selesai'], 0, 5); ?> (<?php echo (int) $reservasi['durasi_jam']; ?> jam)</p>
                 </div>
                 <div class="detail-item">
                     <label>Total Harga</label>
                     <p class="price-highlight"><?php echo formatRupiah($reservasi['total_harga']); ?></p>
                 </div>
                 <div class="detail-item">
-                    <label>Sudah Dibayar</label>
+                    <label>Sudah Dibayar (Verified)</label>
                     <p><?php echo formatRupiah($totalDibayar); ?></p>
                 </div>
                 <div class="detail-item">
@@ -119,13 +142,13 @@ require_once __DIR__ . '/../includes/header.php';
         <!-- Form Upload -->
         <div class="content-section">
             <h2>📤 Upload Bukti Transfer</h2>
-            
+
             <?php if (!empty($errors)): ?>
             <div class="alert alert-danger">
-                <ul><?php foreach ($errors as $e) echo "<li>$e</li>"; ?></ul>
+                <ul><?php foreach ($errors as $e) echo "<li>" . htmlspecialchars($e) . "</li>"; ?></ul>
             </div>
             <?php endif; ?>
-            
+
             <form method="POST" enctype="multipart/form-data">
                 <div class="form-row">
                     <div class="form-group">
@@ -138,7 +161,7 @@ require_once __DIR__ . '/../includes/header.php';
                     </div>
                     <div class="form-group">
                         <label>Jumlah Transfer</label>
-                        <input type="number" name="jumlah" required min="1" max="<?php echo $sisaBayar; ?>" 
+                        <input type="number" name="jumlah" required min="1" max="<?php echo $sisaBayar; ?>"
                                value="<?php echo $sisaBayar; ?>" placeholder="Masukkan jumlah">
                     </div>
                 </div>
@@ -161,7 +184,7 @@ require_once __DIR__ . '/../includes/header.php';
             <div class="table-responsive">
                 <table class="data-table">
                     <thead>
-                        <tr><th>ID</th><th>Jenis</th><th>Jumlah</th><th>Status</th><th>Tanggal</th><th>Bukti</th></tr>
+                        <tr><th>ID</th><th>Jenis</th><th>Jumlah</th><th>Status</th><th>Catatan Admin</th><th>Tanggal</th><th>Bukti</th></tr>
                     </thead>
                     <tbody>
                         <?php foreach ($payments as $p): ?>
@@ -170,8 +193,9 @@ require_once __DIR__ . '/../includes/header.php';
                             <td><?php echo strtoupper($p['jenis']); ?></td>
                             <td><?php echo formatRupiah($p['jumlah']); ?></td>
                             <td><span class="badge badge-<?php echo $p['status']; ?>"><?php echo getVerifStatusLabel($p['status']); ?></span></td>
+                            <td><?php echo htmlspecialchars($p['catatan_admin'] ?: '-'); ?></td>
                             <td><?php echo date('d M Y H:i', strtotime($p['created_at'])); ?></td>
-                            <td><a href="<?php echo BASE_URL . $p['bukti_transfer']; ?>" target="_blank" class="btn btn-sm btn-secondary">Lihat</a></td>
+                            <td><a href="<?php echo BASE_URL . htmlspecialchars($p['bukti_transfer']); ?>" target="_blank" class="btn btn-sm btn-secondary">Lihat</a></td>
                         </tr>
                         <?php endforeach; ?>
                     </tbody>
@@ -181,5 +205,24 @@ require_once __DIR__ . '/../includes/header.php';
         <?php endif; ?>
     </main>
 </div>
+
+<script>
+(function() {
+    const timerEl = document.getElementById('payDeadlineTimer');
+    if (!timerEl) return;
+    let rem = parseInt(timerEl.getAttribute('data-remaining'), 10);
+    const iv = setInterval(() => {
+        if (isNaN(rem) || rem <= 0) {
+            clearInterval(iv);
+            window.location.href = '<?php echo BASE_URL; ?>pelanggan/riwayat.php';
+            return;
+        }
+        rem -= 1;
+        const m = Math.floor(rem / 60);
+        const s = rem % 60;
+        timerEl.textContent = String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
+    }, 1000);
+})();
+</script>
 
 <?php require_once __DIR__ . '/../includes/footer.php'; ?>
