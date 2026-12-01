@@ -1140,11 +1140,24 @@ function updateUserFoto($id, $foto)
 // MANUAL BOOKING (WALK-IN by Admin)
 // ============================================================
 
+function computeEndTime($waktu_mulai, $durasi)
+{
+    $startHour = (int) substr($waktu_mulai, 0, 2);
+    $endHour = $startHour + max(1, (int) $durasi);
+    if ($startHour < 8 || $endHour > 24) {
+        return false;
+    }
+    return ($endHour === 24) ? '24:00:00' : sprintf('%02d:00:00', $endHour);
+}
+
 function createManualReservasi($admin_id, $cabang_id, $nama_pelanggan, $no_telepon, $lapangan_id, $tanggal, $waktu_mulai, $durasi, $catatan = '', $rental_items = [])
 {
     $db = getDB();
 
-    $waktu_selesai = date('H:i:s', strtotime($waktu_mulai) + ($durasi * 3600));
+    $waktu_selesai = computeEndTime($waktu_mulai, $durasi);
+    if (!$waktu_selesai) {
+        return false;
+    }
     $total = getHarga($cabang_id, $tanggal, $waktu_mulai, $durasi);
 
     // Check availability
@@ -1164,12 +1177,19 @@ function createManualReservasi($admin_id, $cabang_id, $nama_pelanggan, $no_telep
         $user_id = $user['id'];
     }
 
-    $stmt = $db->prepare("INSERT INTO reservasi (user_id, lapangan_id, tanggal, waktu_mulai, waktu_selesai, durasi_jam, total_harga, catatan, status, payment_status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'confirmed', 'paid')");
-    $stmt->execute([$user_id, $lapangan_id, $tanggal, $waktu_mulai, $waktu_selesai, $durasi, $total, $catatan ? $catatan : 'Walk-in booking by admin']);
+    $stmt = $db->prepare("INSERT INTO reservasi (user_id, lapangan_id, tanggal, waktu_mulai, waktu_selesai, durasi_jam, total_harga, total_dibayar, catatan, status, payment_status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'confirmed', 'paid')");
+    $stmt->execute([$user_id, $lapangan_id, $tanggal, $waktu_mulai, $waktu_selesai, $durasi, $total, $total, $catatan ? $catatan : 'Walk-in booking by admin']);
     $reservasi_id = $db->lastInsertId();
 
     if ($reservasi_id && !empty($rental_items)) {
-        createRentalTransaction($reservasi_id, $user_id, $rental_items);
+        $rental_id = createRentalTransaction($reservasi_id, $user_id, $rental_items);
+        if ($rental_id) {
+            // Sync total_dibayar after equipment rental fee is added
+            $updatedRes = getReservasiById($reservasi_id);
+            if ($updatedRes) {
+                updateReservasiPayment($reservasi_id, 'paid', (int) $updatedRes['total_harga']);
+            }
+        }
     }
 
     return $reservasi_id;
