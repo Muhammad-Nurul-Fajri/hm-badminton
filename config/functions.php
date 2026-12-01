@@ -174,60 +174,178 @@ function updateLapanganStatus($id, $status)
 // HARGA FUNCTIONS
 // ============================================================
 
+function isDateHoliday($tanggal)
+{
+    $db = getDB();
+    $stmt = $db->prepare("SELECT COUNT(*) FROM jadwal_libur WHERE tanggal = ? AND is_active = 1");
+    $stmt->execute([$tanggal]);
+    return $stmt->fetchColumn() > 0;
+}
+
 function getHarga($cabang_id, $tanggal, $waktu_mulai, $durasi)
 {
-    $hari = date('N', strtotime($tanggal)); // 1=Senin, 7=Minggu
+    $db = getDB();
+    $hariNum = (int) date('N', strtotime($tanggal)); // 1=Senin, 7=Minggu
     $jam = (int) substr($waktu_mulai, 0, 2);
+    $durasi = max(1, (int) $durasi);
 
-    // Cek special price (Senin-Jumat, 08:00-16:00, durasi 4 jam, Cabang 2/Garu)
-    if ($cabang_id == 2 && $hari >= 1 && $hari <= 5 && $jam >= 8 && $jam < 16 && $durasi == 4) {
-        return 150000; // Special price 150K/4jam
-    }
+    $hariMap = [
+        1 => 'Senin',
+        2 => 'Selasa',
+        3 => 'Rabu',
+        4 => 'Kamis',
+        5 => 'Jumat',
+        6 => 'Sabtu',
+        7 => 'Minggu'
+    ];
+    $hariNama = isDateHoliday($tanggal) ? 'Minggu' : ($hariMap[$hariNum] ?? 'Senin');
 
-    // Cek harga berdasarkan waktu
-    if ($hari >= 1 && $hari <= 4) { // Senin-Kamis
-        if ($jam >= 8 && $jam < 16) {
-            return 50000 * $durasi; // 50K/jam
-        } else {
-            return 80000 * $durasi; // 80K/jam
+    // Check special price in DB (e.g. Cabang 2 Senin-Jumat 08:00-16:00 durasi 4 jam = 150K)
+    if (!isDateHoliday($tanggal)) {
+        $slotTime = sprintf('%02d:00:00', $jam);
+        $stmtSpec = $db->prepare("SELECT special_price FROM harga
+            WHERE (cabang_id = ? OR cabang_id = 0)
+              AND hari IN (?, 'Semua')
+              AND is_active = 1
+              AND special_price IS NOT NULL
+              AND special_durasi = ?
+              AND jam_mulai <= ? AND jam_selesai > ?
+            ORDER BY cabang_id DESC LIMIT 1");
+        $stmtSpec->execute([(int) $cabang_id, $hariNama, $durasi, $slotTime, $slotTime]);
+        $specPrice = $stmtSpec->fetchColumn();
+        if ($specPrice !== false && $specPrice > 0) {
+            return (int) $specPrice;
         }
-    } else { // Jumat-Minggu & Tgl Merah
-        return 80000 * $durasi; // 80K/jam
     }
+
+    // Calculate hour-by-hour from harga table (branch override takes precedence)
+    $total = 0;
+    $stmtHour = $db->prepare("SELECT harga_per_jam FROM harga
+        WHERE (cabang_id = ? OR cabang_id = 0)
+          AND hari IN (?, 'Semua')
+          AND is_active = 1
+          AND special_price IS NULL
+          AND jam_mulai <= ? AND jam_selesai > ?
+        ORDER BY cabang_id DESC LIMIT 1");
+
+    for ($i = 0; $i < $durasi; $i++) {
+        $curHour = $jam + $i;
+        $curTime = sprintf('%02d:00:00', $curHour);
+        $stmtHour->execute([(int) $cabang_id, $hariNama, $curTime, $curTime]);
+        $rate = $stmtHour->fetchColumn();
+
+        if ($rate !== false && $rate > 0) {
+            $total += (int) $rate;
+        } else {
+            // Fallback tariff
+            if ($hariNum >= 1 && $hariNum <= 4 && !isDateHoliday($tanggal) && $curHour >= 8 && $curHour < 16) {
+                $total += 50000;
+            } else {
+                $total += 80000;
+            }
+        }
+    }
+
+    return $total;
 }
 
 // ============================================================
 // JADWAL FUNCTIONS
 // ============================================================
 
-function getJadwalTersedia($lapangan_id, $tanggal)
+function getJadwalTersedia($lapangan_id, $tanggal, $cabang_id = null, $durasi = 1)
 {
     $db = getDB();
+    $durasi = max(1, (int) $durasi);
 
-    $stmt = $db->prepare("SELECT waktu_mulai, waktu_selesai FROM reservasi 
+    // Fetch court info
+    $stmtLap = $db->prepare("SELECT id, cabang_id, status FROM lapangan WHERE id = ?");
+    $stmtLap->execute([$lapangan_id]);
+    $lap = $stmtLap->fetch();
+
+    if (!$lap) {
+        return [];
+    }
+    if ($cabang_id === null) {
+        $cabang_id = (int) $lap['cabang_id'];
+    }
+
+    $isBlocked = isDateBlocked($cabang_id, $tanggal);
+    $courtInactive = ($lap['status'] !== 'tersedia');
+
+    $stmt = $db->prepare("SELECT id, waktu_mulai, waktu_selesai, status FROM reservasi 
         WHERE lapangan_id = ? AND tanggal = ? AND status != 'cancelled'");
     $stmt->execute([$lapangan_id, $tanggal]);
     $booked = $stmt->fetchAll();
 
-    $jadwal = [];
+    $today = date('Y-m-d');
+    $nowTime = date('H:i:s');
+
+    // First build single-hour availability (08:00 - 23:00)
+    $hourly = [];
     for ($i = 8; $i <= 23; $i++) {
         $slot_mulai = sprintf('%02d:00:00', $i);
-        $slot_selesai = sprintf('%02d:00:00', $i + 1);
+        $slot_selesai = ($i + 1 === 24) ? '24:00:00' : sprintf('%02d:00:00', $i + 1);
 
-        $tersedia = true;
+        $isPast = ($tanggal < $today) || ($tanggal === $today && $slot_mulai <= $nowTime);
+        $bookedStatus = null;
         foreach ($booked as $b) {
             if ($slot_mulai < $b['waktu_selesai'] && $slot_selesai > $b['waktu_mulai']) {
-                $tersedia = false;
+                $bookedStatus = $b['status'];
                 break;
             }
         }
 
-        $jadwal[] = [
+        $tersedia = (!$isBlocked && !$courtInactive && !$isPast && $bookedStatus === null);
+        $reason = 'Tersedia';
+        if ($isBlocked) {
+            $reason = 'Diblokir';
+        } elseif ($courtInactive) {
+            $reason = $lap['status'] === 'perawatan' ? 'Perawatan' : 'Nonaktif';
+        } elseif ($bookedStatus !== null) {
+            $reason = $bookedStatus === 'pending' ? 'Menunggu Bayar' : 'Booked';
+        } elseif ($isPast) {
+            $reason = 'Waktu Lewat';
+        }
+
+        $hourly[$i] = [
+            'hour' => $i,
             'jam' => sprintf('%02d:00', $i),
+            'jam_selesai' => sprintf('%02d:00', $i + 1),
             'waktu_mulai' => $slot_mulai,
             'waktu_selesai' => $slot_selesai,
-            'tersedia' => $tersedia
+            'tersedia' => $tersedia,
+            'booked_status' => $bookedStatus,
+            'is_past' => $isPast,
+            'reason' => $reason
         ];
+    }
+
+    // Determine whether each slot can serve as start time for selected duration
+    $jadwal = [];
+    for ($i = 8; $i <= 23; $i++) {
+        $item = $hourly[$i];
+        $canStart = $item['tersedia'];
+        $startReason = $item['reason'];
+
+        if ($canStart && ($i + $durasi) > 24) {
+            $canStart = false;
+            $startReason = 'Melebihi 24:00';
+        } elseif ($canStart && $durasi > 1) {
+            for ($offset = 1; $offset < $durasi; $offset++) {
+                $nextH = $i + $offset;
+                if (!isset($hourly[$nextH]) || !$hourly[$nextH]['tersedia']) {
+                    $canStart = false;
+                    $startReason = 'Bentrok Durasi';
+                    break;
+                }
+            }
+        }
+
+        $item['can_start'] = $canStart;
+        $item['start_reason'] = $startReason;
+        $item['harga'] = getHarga($cabang_id, $tanggal, $item['waktu_mulai'], $durasi);
+        $jadwal[] = $item;
     }
 
     return $jadwal;
@@ -356,7 +474,7 @@ function updateReservasiStatus($id, $status)
         $stmtRental->execute([$id]);
         $rental = $stmtRental->fetch();
         if ($rental) {
-            if ($status === 'confirmed' && $rental['rental_status'] === 'pending') {
+            if ($status === 'confirmed' && in_array($rental['rental_status'], ['pending', 'cancelled'])) {
                 $db->prepare("UPDATE rental_transactions SET rental_status = 'rented', payment_status = 'paid', updated_at = NOW() WHERE rental_id = ?")->execute([$rental['rental_id']]);
                 deductEquipmentInventory($rental['rental_id']);
             } elseif ($status === 'cancelled') {
@@ -364,10 +482,16 @@ function updateReservasiStatus($id, $status)
                     $adminId = $_SESSION['user_id'] ?? null;
                     restoreEquipmentInventory($rental['rental_id'], $adminId, 'Dibatalkan: Reservasi #' . $id . ' dibatalkan');
                 }
+                $db->prepare("UPDATE rental_transaction_details SET item_status = 'cancelled' WHERE rental_id = ?")->execute([$rental['rental_id']]);
                 $db->prepare("UPDATE rental_transactions SET rental_status = 'cancelled', updated_at = NOW() WHERE rental_id = ?")->execute([$rental['rental_id']]);
+                syncEquipmentStockWithActiveRentals($db);
             } elseif ($status === 'completed' && $rental['rental_status'] === 'rented') {
                 $adminId = $_SESSION['user_id'] ?? null;
                 restoreEquipmentInventory($rental['rental_id'], $adminId, 'Selesai: Periode reservasi #' . $id . ' telah selesai');
+            } elseif ($status === 'pending' && $rental['rental_status'] === 'rented') {
+                $db->prepare("UPDATE rental_transaction_details SET item_status = 'pending', returned_at = NULL WHERE rental_id = ?")->execute([$rental['rental_id']]);
+                $db->prepare("UPDATE rental_transactions SET rental_status = 'pending', return_date = NULL, updated_at = NOW() WHERE rental_id = ?")->execute([$rental['rental_id']]);
+                syncEquipmentStockWithActiveRentals($db);
             }
         }
     } catch (Exception $e) {
@@ -796,16 +920,25 @@ function toggleUserStatus($id)
 
 function getPaymentsByCabangPaginated($cabang_id, $status = 'pending', $page = 1, $perPage = 10)
 {
+    $where = ["l.cabang_id = ?"];
+    $params = [$cabang_id];
+
+    if ($status !== '' && $status !== 'all') {
+        $where[] = "p.status = ?";
+        $params[] = $status;
+    }
+
     $sql = "SELECT p.*, r.tanggal, r.waktu_mulai, r.waktu_selesai, r.total_harga, r.durasi_jam,
+            r.status as reservasi_status, r.payment_status as reservasi_payment_status, r.total_dibayar, r.lapangan_id,
             u.nama as user_nama, u.no_telepon, l.nama as lapangan_nama
         FROM payments p 
         JOIN reservasi r ON p.reservasi_id = r.id 
         JOIN lapangan l ON r.lapangan_id = l.id 
         JOIN users u ON r.user_id = u.id 
-        WHERE l.cabang_id = ? AND p.status = ? 
+        WHERE " . implode(' AND ', $where) . " 
         ORDER BY p.created_at DESC";
 
-    return paginate($sql, [$cabang_id, $status], $page, $perPage);
+    return paginate($sql, $params, $page, $perPage);
 }
 
 // ============================================================
@@ -1389,12 +1522,13 @@ function createRentalTransaction($booking_id, $user_id, $items)
         $rental_id = $db->lastInsertId();
 
         // Insert into rental_transaction_details and rental_details
-        $stmtRTD = $db->prepare("INSERT INTO rental_transaction_details (rental_id, equipment_id, quantity, unit_price, subtotal) VALUES (?, ?, ?, ?, ?)");
+        $initialItemStatus = $isAlreadyConfirmed ? 'in_use' : 'pending';
+        $stmtRTD = $db->prepare("INSERT INTO rental_transaction_details (rental_id, equipment_id, quantity, unit_price, subtotal, item_status) VALUES (?, ?, ?, ?, ?, ?)");
         $stmtRD = $db->prepare("INSERT INTO rental_details (rental_id, inventory_id, quantity, unit_price, subtotal) VALUES (?, ?, ?, ?, ?)");
 
         foreach ($validated_items as $vi) {
             if (!empty($vi['equipment_id'])) {
-                $stmtRTD->execute([$rental_id, $vi['equipment_id'], $vi['quantity'], $vi['unit_price'], $vi['subtotal']]);
+                $stmtRTD->execute([$rental_id, $vi['equipment_id'], $vi['quantity'], $vi['unit_price'], $vi['subtotal'], $initialItemStatus]);
             }
             if (!empty($vi['inventory_id'])) {
                 $stmtRD->execute([$rental_id, $vi['inventory_id'], $vi['quantity'], $vi['unit_price'], $vi['subtotal']]);
@@ -1428,69 +1562,30 @@ function processPaymentVerificationWithRental($payment_id, $status, $catatan = '
 {
     $db = getDB();
     try {
-        $db->beginTransaction();
-
         $stmt = $db->prepare("UPDATE payments SET status = ?, catatan_admin = ?, verified_by = ?, updated_at = NOW() WHERE id = ?");
         $stmt->execute([$status, $catatan, $verified_by, $payment_id]);
 
         $payment = getPaymentById($payment_id);
-        $reservasi_id = $payment['reservasi_id'];
-
-        if ($status === 'verified') {
-            updateReservasiStatus($reservasi_id, 'confirmed');
-            updateReservasiPayment($reservasi_id, 'paid', $payment['total_harga']);
-
-            // Check associated rental transaction
-            $stmtRental = $db->prepare("SELECT * FROM rental_transactions WHERE booking_id = ? FOR UPDATE");
-            $stmtRental->execute([$reservasi_id]);
-            $rental = $stmtRental->fetch();
-
-            if ($rental && $rental['rental_status'] === 'pending') {
-                $db->prepare("UPDATE rental_transactions SET payment_status = 'paid', rental_status = 'rented' WHERE rental_id = ?")->execute([$rental['rental_id']]);
-
-                // Deduct inventory stock (increment rented_quantity)
-                $stmtDetails = $db->prepare("SELECT * FROM rental_details WHERE rental_id = ?");
-                $stmtDetails->execute([$rental['rental_id']]);
-                $details = $stmtDetails->fetchAll();
-
-                $stmtDeduct = $db->prepare("UPDATE inventory SET rented_quantity = rented_quantity + ? WHERE inventory_id = ?");
-                foreach ($details as $d) {
-                    $stmtDeduct->execute([$d['quantity'], $d['inventory_id']]);
-                }
-
-                // Also deduct from equipment table
-                $stmtEqDets = $db->prepare("SELECT * FROM rental_transaction_details WHERE rental_id = ?");
-                $stmtEqDets->execute([$rental['rental_id']]);
-                $eqDets = $stmtEqDets->fetchAll();
-                $stmtDeductEq = $db->prepare("UPDATE equipment SET rented_stock = rented_stock + ?, available_stock = GREATEST(0, available_stock - ?) WHERE equipment_id = ?");
-                foreach ($eqDets as $ed) {
-                    $stmtDeductEq->execute([$ed['quantity'], $ed['quantity'], $ed['equipment_id']]);
-                }
-            }
-        } elseif ($status === 'rejected') {
-            // Revert rental if payment rejected
-            $stmtRental = $db->prepare("SELECT * FROM rental_transactions WHERE booking_id = ?");
-            $stmtRental->execute([$reservasi_id]);
-            $rental = $stmtRental->fetch();
-            if ($rental) {
-                $db->prepare("UPDATE rental_transactions SET rental_status = 'cancelled' WHERE rental_id = ?")->execute([$rental['rental_id']]);
-            }
+        if (!$payment) {
+            return false;
         }
+        $reservasi_id = (int) $payment['reservasi_id'];
 
-        $db->commit();
+        syncReservasiAfterPaymentChange($reservasi_id, $verified_by);
+        syncConcludedReservationsAndRentals($db);
         return true;
     } catch (Exception $e) {
-        $db->rollBack();
+        error_log("processPaymentVerificationWithRental error: " . $e->getMessage());
         return false;
     }
 }
 
-function processEquipmentReturn($rental_id, $admin_id = null, $notes = '')
+function processEquipmentReturn($rental_id, $admin_id = null, $notes = '', $condition = 'Good')
 {
     if (!$admin_id && isset($_SESSION['user_id'])) {
         $admin_id = $_SESSION['user_id'];
     }
-    restoreEquipmentInventory($rental_id, $admin_id, $notes ?: 'Pengembalian peralatan manual oleh admin');
+    restoreEquipmentInventory($rental_id, $admin_id, $notes ?: 'Pengembalian peralatan manual oleh admin', $condition);
     return true;
 }
 
@@ -1506,7 +1601,9 @@ function getRentalDetailsWithEquipment($rental_id)
 {
     $db = getDB();
     $stmt = $db->prepare("SELECT rtd.detail_id, rtd.rental_id, rtd.equipment_id, rtd.quantity, rtd.unit_price, rtd.subtotal,
-            e.equipment_name, e.brand, e.model, et.category
+            rtd.item_status, rtd.condition_on_return, rtd.return_notes, rtd.returned_at,
+            e.equipment_name, e.brand, e.model, e.available_stock, e.stock_quantity, e.rented_stock, e.damaged_stock,
+            et.category
         FROM rental_transaction_details rtd
         JOIN equipment e ON rtd.equipment_id = e.equipment_id
         JOIN equipment_types et ON e.equipment_type_id = et.equipment_type_id
@@ -1518,7 +1615,10 @@ function getRentalDetailsWithEquipment($rental_id)
         return $details;
     }
 
-    $stmt2 = $db->prepare("SELECT rd.*, et.name as equipment_name, et.category, '' as brand, '' as model
+    $stmt2 = $db->prepare("SELECT rd.*, et.name as equipment_name, et.category, '' as brand, '' as model,
+            'pending' as item_status, 'Good' as condition_on_return, '' as return_notes, NULL as returned_at,
+            (i.stock_quantity - i.rented_quantity - i.damaged_quantity) as available_stock,
+            i.stock_quantity, i.rented_quantity as rented_stock, i.damaged_quantity as damaged_stock
         FROM rental_details rd
         JOIN inventory i ON rd.inventory_id = i.inventory_id
         JOIN equipment_types et ON i.equipment_type_id = et.equipment_type_id

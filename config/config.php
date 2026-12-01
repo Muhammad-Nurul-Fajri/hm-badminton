@@ -115,6 +115,10 @@ function getDB() {
                 quantity INT NOT NULL,
                 unit_price INT NOT NULL,
                 subtotal INT NOT NULL,
+                item_status ENUM('pending', 'in_use', 'returned', 'cancelled') NOT NULL DEFAULT 'pending',
+                condition_on_return ENUM('Good', 'Fair', 'Damaged') NOT NULL DEFAULT 'Good',
+                return_notes TEXT DEFAULT NULL,
+                returned_at TIMESTAMP NULL DEFAULT NULL,
                 FOREIGN KEY (rental_id) REFERENCES rental_transactions(rental_id) ON DELETE CASCADE,
                 FOREIGN KEY (equipment_id) REFERENCES equipment(equipment_id) ON DELETE RESTRICT,
                 INDEX idx_rental (rental_id),
@@ -159,6 +163,25 @@ function getDB() {
                 FOREIGN KEY (admin_id) REFERENCES users(id) ON DELETE CASCADE,
                 INDEX idx_maintenance_equip (equipment_id)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;");
+
+            // Ensure rental_transaction_details has per-item status tracking columns
+            $colCheck = $db->query("SHOW COLUMNS FROM rental_transaction_details LIKE 'item_status'")->fetch();
+            if (!$colCheck) {
+                $db->exec("ALTER TABLE rental_transaction_details
+                    ADD COLUMN item_status ENUM('pending', 'in_use', 'returned', 'cancelled') NOT NULL DEFAULT 'pending' AFTER subtotal,
+                    ADD COLUMN condition_on_return ENUM('Good', 'Fair', 'Damaged') NOT NULL DEFAULT 'Good' AFTER item_status,
+                    ADD COLUMN return_notes TEXT DEFAULT NULL AFTER condition_on_return,
+                    ADD COLUMN returned_at TIMESTAMP NULL DEFAULT NULL AFTER return_notes");
+                $db->exec("UPDATE rental_transaction_details rtd
+                    JOIN rental_transactions rt ON rtd.rental_id = rt.rental_id
+                    SET rtd.item_status = CASE
+                        WHEN rt.rental_status = 'rented' THEN 'in_use'
+                        WHEN rt.rental_status = 'returned' THEN 'returned'
+                        WHEN rt.rental_status = 'cancelled' THEN 'cancelled'
+                        ELSE 'pending'
+                    END,
+                    rtd.returned_at = CASE WHEN rt.rental_status = 'returned' THEN rt.return_date ELSE NULL END");
+            }
         } catch (PDOException $e) {
             error_log("DB Connection Error: " . $e->getMessage());
             die("Terjadi kesalahan pada sistem. Silakan coba lagi nanti.");
@@ -166,9 +189,14 @@ function getDB() {
     }
 
     static $isSyncing = false;
-    if (!$isSyncing && function_exists('syncConcludedReservationsAndRentals')) {
+    if (!$isSyncing) {
         $isSyncing = true;
-        syncConcludedReservationsAndRentals($db);
+        if (function_exists('cancelExpiredUnpaidReservations')) {
+            cancelExpiredUnpaidReservations($db);
+        }
+        if (function_exists('syncConcludedReservationsAndRentals')) {
+            syncConcludedReservationsAndRentals($db);
+        }
         $isSyncing = false;
     }
 

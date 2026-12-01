@@ -425,6 +425,10 @@ CREATE TABLE IF NOT EXISTS rental_transaction_details (
     quantity INT NOT NULL COMMENT 'Jumlah item disewa (>0)',
     unit_price INT NOT NULL COMMENT 'Harga per unit saat disewa',
     subtotal INT NOT NULL COMMENT 'Total per item (quantity * unit_price)',
+    item_status ENUM('pending', 'in_use', 'returned', 'cancelled') NOT NULL DEFAULT 'pending' COMMENT 'Status per item sewa',
+    condition_on_return ENUM('Good', 'Fair', 'Damaged') NOT NULL DEFAULT 'Good',
+    return_notes TEXT DEFAULT NULL,
+    returned_at TIMESTAMP NULL DEFAULT NULL,
     FOREIGN KEY (rental_id) REFERENCES rental_transactions(rental_id) ON DELETE CASCADE,
     FOREIGN KEY (equipment_id) REFERENCES equipment(equipment_id) ON DELETE RESTRICT,
     INDEX idx_rental (rental_id),
@@ -514,7 +518,7 @@ CREATE EVENT evt_auto_conclude_reservations
 ON SCHEDULE EVERY 1 MINUTE
 DO
 BEGIN
-    -- 1. Restore equipment counts for concluded rentals
+    -- 1. Restore equipment counts for concluded rentals (only items still in_use)
     UPDATE equipment e
     JOIN rental_transaction_details rtd ON e.equipment_id = rtd.equipment_id
     JOIN rental_transactions rt ON rtd.rental_id = rt.rental_id
@@ -522,9 +526,21 @@ BEGIN
     SET e.rented_stock = GREATEST(0, e.rented_stock - rtd.quantity),
         e.available_stock = LEAST(e.stock_quantity - e.damaged_stock, e.available_stock + rtd.quantity)
     WHERE rt.rental_status = 'rented'
+      AND rtd.item_status = 'in_use'
       AND (r.tanggal < CURDATE() OR (r.tanggal = CURDATE() AND r.waktu_selesai <= CURTIME()));
 
-    -- 2. Mark rentals as returned
+    -- 2. Mark individual rental items as returned
+    UPDATE rental_transaction_details rtd
+    JOIN rental_transactions rt ON rtd.rental_id = rt.rental_id
+    JOIN reservasi r ON rt.booking_id = r.id
+    SET rtd.item_status = 'returned',
+        rtd.returned_at = NOW(),
+        rtd.return_notes = COALESCE(rtd.return_notes, 'Otomatis dikembalikan saat periode reservasi selesai')
+    WHERE rt.rental_status = 'rented'
+      AND rtd.item_status = 'in_use'
+      AND (r.tanggal < CURDATE() OR (r.tanggal = CURDATE() AND r.waktu_selesai <= CURTIME()));
+
+    -- 3. Mark rentals as returned
     UPDATE rental_transactions rt
     JOIN reservasi r ON rt.booking_id = r.id
     SET rt.rental_status = 'returned',
@@ -532,12 +548,55 @@ BEGIN
     WHERE rt.rental_status = 'rented'
       AND (r.tanggal < CURDATE() OR (r.tanggal = CURDATE() AND r.waktu_selesai <= CURTIME()));
 
-    -- 3. Mark reservations as completed
+    -- 4. Mark reservations as completed
     UPDATE reservasi
     SET status = 'completed',
         updated_at = NOW()
     WHERE status = 'confirmed'
       AND (tanggal < CURDATE() OR (tanggal = CURDATE() AND waktu_selesai <= CURTIME()));
+END$$
+
+-- EVENT: Auto-cancel pending unpaid reservations after 15-minute payment window
+DROP EVENT IF EXISTS evt_auto_cancel_unpaid_reservations$$
+CREATE EVENT evt_auto_cancel_unpaid_reservations
+ON SCHEDULE EVERY 1 MINUTE
+DO
+BEGIN
+    UPDATE rental_transaction_details rtd
+    JOIN rental_transactions rt ON rtd.rental_id = rt.rental_id
+    JOIN reservasi r ON rt.booking_id = r.id
+    SET rtd.item_status = 'cancelled'
+    WHERE r.status = 'pending'
+      AND r.payment_status = 'unpaid'
+      AND r.created_at <= DATE_SUB(NOW(), INTERVAL 15 MINUTE)
+      AND NOT EXISTS (
+          SELECT 1 FROM payments p
+          WHERE p.reservasi_id = r.id AND p.status IN ('pending', 'verified')
+      );
+
+    UPDATE rental_transactions rt
+    JOIN reservasi r ON rt.booking_id = r.id
+    SET rt.rental_status = 'cancelled',
+        rt.updated_at = NOW()
+    WHERE r.status = 'pending'
+      AND r.payment_status = 'unpaid'
+      AND r.created_at <= DATE_SUB(NOW(), INTERVAL 15 MINUTE)
+      AND NOT EXISTS (
+          SELECT 1 FROM payments p
+          WHERE p.reservasi_id = r.id AND p.status IN ('pending', 'verified')
+      );
+
+    UPDATE reservasi r
+    SET r.status = 'cancelled',
+        r.catatan = TRIM(CONCAT(COALESCE(r.catatan, ''), '\n[OTOMATIS DIBATALKAN] Batas waktu pembayaran 15 menit berakhir.')),
+        r.updated_at = NOW()
+    WHERE r.status = 'pending'
+      AND r.payment_status = 'unpaid'
+      AND r.created_at <= DATE_SUB(NOW(), INTERVAL 15 MINUTE)
+      AND NOT EXISTS (
+          SELECT 1 FROM payments p
+          WHERE p.reservasi_id = r.id AND p.status IN ('pending', 'verified')
+      );
 END$$
 
 DELIMITER ;
