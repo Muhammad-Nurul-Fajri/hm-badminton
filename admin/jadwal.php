@@ -163,6 +163,29 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         setFlash($res['message'], $res['success'] ? 'success' : 'error');
         redirect('admin/jadwal.php?tanggal=' . urlencode($tanggal));
     }
+
+    // --- E. HOURLY SCHEDULE SLOTS ADD / DELETE / RESET ---
+    if (isset($_POST['add_hourly_slot'])) {
+        $targetLap = $_POST['lapangan_id'] ?? 'all';
+        $jamMulai = $_POST['jam_mulai'] ?? '';
+        $res = addHourlyScheduleSlot($cabang_id, $targetLap, $jamMulai);
+        setFlash($res['message'], $res['success'] ? 'success' : 'error');
+        redirect('admin/jadwal.php?tanggal=' . urlencode($tanggal));
+    }
+
+    if (isset($_POST['delete_hourly_slot'])) {
+        $slotId = (int) ($_POST['slot_id'] ?? 0);
+        $res = deleteHourlyScheduleSlot($slotId, $cabang_id);
+        setFlash($res['message'], $res['success'] ? 'success' : 'error');
+        redirect('admin/jadwal.php?tanggal=' . urlencode($tanggal));
+    }
+
+    if (isset($_POST['reset_hourly_slots'])) {
+        $targetLap = !empty($_POST['lapangan_id']) ? (int) $_POST['lapangan_id'] : null;
+        $res = resetDefaultHourlySlots($cabang_id, $targetLap);
+        setFlash($res['message'], $res['success'] ? 'success' : 'error');
+        redirect('admin/jadwal.php?tanggal=' . urlencode($tanggal));
+    }
 }
 
 // Legacy GET actions preserved for quick toggles
@@ -263,6 +286,40 @@ require_once __DIR__ . '/../includes/header.php';
     .btn-act:hover { transform: translateY(-1px); }
     .act-edit { background: #EFF6FF; color: #1D4ED8; border-color: #BFDBFE; }
     .act-delete { background: #FEE2E2; color: #991B1B; border-color: #FECACA; }
+    .slot-del-btn {
+        position: absolute;
+        top: 5px;
+        right: 5px;
+        width: 22px;
+        height: 22px;
+        border-radius: 6px;
+        border: 1px solid rgba(220, 38, 38, 0.25);
+        background: rgba(254, 226, 226, 0.92);
+        color: #B91C1C;
+        font-size: 0.72rem;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        padding: 0;
+        transition: all 0.15s ease;
+        z-index: 2;
+    }
+    .slot-del-btn:hover {
+        background: #DC2626;
+        color: #FFFFFF;
+        border-color: #DC2626;
+        transform: scale(1.08);
+    }
+    .court-slot-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-bottom: 10px;
+    }
+    .court-slot-header h3 { margin: 0; }
 </style>
 
 <div class="dashboard-layout">
@@ -370,10 +427,21 @@ require_once __DIR__ . '/../includes/header.php';
         <!-- Interactive Schedule Grid (Click any slot to Book/Block/Edit/Delete) -->
         <?php if (!$dateBlocked): ?>
         <div class="content-section">
-            <div class="section-header" style="margin-bottom:12px;">
+            <div class="section-header" style="margin-bottom:12px; display:flex; align-items:flex-start; justify-content:space-between; flex-wrap:wrap; gap:12px;">
                 <div>
                     <h2 style="margin-bottom:4px;"><i class="bi bi-clock-fill text-primary"></i> Jadwal Per Jam — <?php echo getHariIndo($tanggal) . ', ' . formatTanggal($tanggal); ?></h2>
-                    <small style="color:#64748B;">Klik slot mana saja untuk <strong>Blokir Slot / Buat Booking</strong> (slot kosong) atau <strong>Edit / Hapus</strong> (slot terisi/diblokir).</small>
+                    <small style="color:#64748B;">Tambah/hapus slot jam operasional lapangan, atau klik slot untuk <strong>Blokir / Booking</strong> (kosong) maupun <strong>Edit / Hapus</strong> (terisi/diblokir).</small>
+                </div>
+                <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                    <button type="button" class="btn btn-sm btn-primary" onclick="openAddHourlySlotModal('all')">
+                        <i class="bi bi-plus-circle"></i> Tambah Slot Jam
+                    </button>
+                    <form method="POST" style="display:inline;" onsubmit="return confirm('Pulihkan slot jam default (08:00 - 24:00) untuk semua lapangan cabang ini? Slot tambahan tetap dipertahankan.');">
+                        <?php echo csrfInput(); ?>
+                        <button type="submit" name="reset_hourly_slots" value="1" class="btn btn-sm btn-secondary">
+                            <i class="bi bi-arrow-counterclockwise"></i> Reset Default (08–24)
+                        </button>
+                    </form>
                 </div>
             </div>
 
@@ -386,10 +454,24 @@ require_once __DIR__ . '/../includes/header.php';
 
             <?php foreach ($lapangan as $l): ?>
                 <?php if ($l['status'] !== 'tersedia') continue; ?>
+                <?php $courtSlots = $jadwalData[$l['id']] ?? []; ?>
                 <div class="lapangan-jadwal-section">
-                    <h3><?php echo htmlspecialchars($l['nama']); ?></h3>
+                    <div class="court-slot-header">
+                        <div style="display:flex; align-items:center; gap:8px;">
+                            <h3><?php echo htmlspecialchars($l['nama']); ?></h3>
+                            <span class="badge badge-info"><?php echo count($courtSlots); ?> slot jam</span>
+                        </div>
+                        <button type="button" class="btn btn-sm btn-secondary" onclick="openAddHourlySlotModal(<?php echo (int) $l['id']; ?>)">
+                            <i class="bi bi-plus-lg"></i> Tambah Jam
+                        </button>
+                    </div>
+                    <?php if (empty($courtSlots)): ?>
+                        <div style="padding:14px; background:#F8FAFC; border:1px dashed #CBD5E1; border-radius:10px; color:#64748B; font-size:0.88rem;">
+                            Belum ada slot jam aktif untuk lapangan ini. Klik <strong>+ Tambah Jam</strong> untuk menambahkan slot jam.
+                        </div>
+                    <?php else: ?>
                     <div class="jadwal-admin-grid">
-                        <?php foreach ($jadwalData[$l['id']] as $j): ?>
+                        <?php foreach ($courtSlots as $j): ?>
                             <?php
                             $slotCls = 'tersedia';
                             $statusTxt = '✓ Kosong';
@@ -431,11 +513,13 @@ require_once __DIR__ . '/../includes/header.php';
                                 $subTxt = '-';
                             } else {
                                 $emptyPayload = [
+                                    'slot_id' => $j['slot_id'],
                                     'lapangan_id' => $l['id'],
                                     'lapangan_nama' => $l['nama'],
                                     'tanggal' => $tanggal,
                                     'waktu_mulai' => $j['waktu_mulai'],
-                                    'jam' => $j['jam']
+                                    'jam' => $j['jam'],
+                                    'jam_selesai' => $j['jam_selesai']
                                 ];
                                 $onclickJs = "showEmptySlotModal(" . htmlspecialchars(json_encode($emptyPayload), ENT_QUOTES, 'UTF-8') . ")";
                             }
@@ -443,12 +527,19 @@ require_once __DIR__ . '/../includes/header.php';
                             <div class="jadwal-admin-slot <?php echo $slotCls; ?>"
                                  <?php echo $onclickJs ? 'onclick="' . $onclickJs . '"' : ''; ?>
                                  title="<?php echo htmlspecialchars($j['jam'] . ' - ' . $j['jam_selesai'] . ' · ' . $statusTxt . ($subTxt !== '-' ? ' - ' . $subTxt : '')); ?>">
-                                <span class="jam" style="font-size:0.9em;"><?php echo $j['jam'] . ' - ' . $j['jam_selesai']; ?></span>
+                                <button type="button"
+                                        class="slot-del-btn"
+                                        title="Hapus slot jam <?php echo htmlspecialchars($j['jam'] . ' - ' . $j['jam_selesai']); ?>"
+                                        onclick='confirmDeleteHourlySlot(event, <?php echo (int) $j["slot_id"]; ?>, <?php echo htmlspecialchars(json_encode($j["jam"] . " - " . $j["jam_selesai"]), ENT_QUOTES, "UTF-8"); ?>, <?php echo htmlspecialchars(json_encode($l["nama"]), ENT_QUOTES, "UTF-8"); ?>)'>
+                                    <i class="bi bi-trash3"></i>
+                                </button>
+                                <span class="jam" style="font-size:0.9em; padding-right:18px;"><?php echo $j['jam'] . ' - ' . $j['jam_selesai']; ?></span>
                                 <span class="status"><?php echo $statusTxt; ?></span>
                                 <span class="slot-sub"><?php echo htmlspecialchars($subTxt); ?></span>
                             </div>
                         <?php endforeach; ?>
                     </div>
+                    <?php endif; ?>
                 </div>
             <?php endforeach; ?>
         </div>
@@ -679,7 +770,7 @@ require_once __DIR__ . '/../includes/header.php';
                 <div class="form-group">
                     <label>Jam Mulai</label>
                     <select name="waktu_mulai" required>
-                        <?php for ($i = 8; $i <= 23; $i++): ?>
+                        <?php for ($i = 0; $i <= 23; $i++): ?>
                             <option value="<?php echo sprintf('%02d:00:00', $i); ?>"><?php echo sprintf('%02d:00', $i); ?></option>
                         <?php endfor; ?>
                     </select>
@@ -711,9 +802,14 @@ require_once __DIR__ . '/../includes/header.php';
         <h3><i class="bi bi-calendar-plus text-primary"></i> Kelola Slot Kosong</h3>
         <p id="es_info" style="color:#64748B; font-size:0.9rem;"></p>
 
-        <div style="display:flex; gap:8px; margin-bottom:16px;">
+        <div style="display:flex; gap:8px; margin-bottom:16px; flex-wrap:wrap;">
             <button type="button" class="btn btn-sm btn-primary" id="tabBtnBlock" onclick="switchEmptyTab('block')">🚫 Blokir Slot</button>
             <button type="button" class="btn btn-sm btn-secondary" id="tabBtnBook" onclick="switchEmptyTab('book')">➕ Booking Cepat</button>
+            <form method="POST" style="margin-left:auto;" onsubmit="return confirm('Hapus slot jam ini dari daftar jadwal? Slot juga akan hilang di halaman pelanggan.');">
+                <?php echo csrfInput(); ?>
+                <input type="hidden" name="slot_id" id="es_del_slot_id">
+                <button type="submit" name="delete_hourly_slot" value="1" class="btn btn-sm btn-danger">🗑️ Hapus Slot Jam</button>
+            </form>
         </div>
 
         <form method="POST" id="esBlockForm">
@@ -794,7 +890,7 @@ require_once __DIR__ . '/../includes/header.php';
                 <div class="form-group">
                     <label>Jam Mulai</label>
                     <select name="waktu_mulai" id="ebs_waktu" required>
-                        <?php for ($i = 8; $i <= 23; $i++): ?>
+                        <?php for ($i = 0; $i <= 23; $i++): ?>
                             <option value="<?php echo sprintf('%02d:00:00', $i); ?>"><?php echo sprintf('%02d:00', $i); ?></option>
                         <?php endfor; ?>
                     </select>
@@ -852,7 +948,7 @@ require_once __DIR__ . '/../includes/header.php';
                 <div class="form-group">
                     <label>Jam Mulai</label>
                     <select name="waktu_mulai" id="bs_waktu" required>
-                        <?php for ($i = 8; $i <= 23; $i++): ?>
+                        <?php for ($i = 0; $i <= 23; $i++): ?>
                             <option value="<?php echo sprintf('%02d:00:00', $i); ?>"><?php echo sprintf('%02d:00', $i); ?></option>
                         <?php endfor; ?>
                     </select>
@@ -897,6 +993,49 @@ require_once __DIR__ . '/../includes/header.php';
     </div>
 </div>
 
+<!-- Add Hourly Schedule Slot Modal -->
+<div id="addHourlySlotModal" class="modal-overlay" style="display:none;">
+    <div class="modal-box">
+        <h3><i class="bi bi-plus-circle-fill text-primary"></i> Tambah Slot Jam Operasional</h3>
+        <p style="color:#64748B; font-size:0.88rem; margin-bottom:14px;">Slot jam yang ditambahkan akan tersimpan di database dan langsung muncul di halaman reservasi pelanggan.</p>
+        <form method="POST">
+            <?php echo csrfInput(); ?>
+            <div class="form-group">
+                <label>Lapangan Tujuan <span class="required">*</span></label>
+                <select name="lapangan_id" id="ahs_lap" required>
+                    <option value="all">Semua Lapangan (Cabang Ini)</option>
+                    <?php foreach ($lapangan as $l): ?>
+                        <option value="<?php echo (int) $l['id']; ?>"><?php echo htmlspecialchars($l['nama']); ?></option>
+                    <?php endforeach; ?>
+                </select>
+            </div>
+            <div class="form-group">
+                <label>Slot Jam (Per Jam) <span class="required">*</span></label>
+                <select name="jam_mulai" id="ahs_jam" required>
+                    <?php for ($i = 0; $i <= 23; $i++): ?>
+                        <?php
+                        $sTime = sprintf('%02d:00:00', $i);
+                        $sLabel = sprintf('%02d:00 - %02d:00 WIB', $i, $i + 1);
+                        ?>
+                        <option value="<?php echo $sTime; ?>" <?php echo $i === 7 ? 'selected' : ''; ?>><?php echo $sLabel; ?></option>
+                    <?php endfor; ?>
+                </select>
+            </div>
+            <div class="modal-actions">
+                <button type="button" class="btn btn-secondary" onclick="closeModal('addHourlySlotModal')">Batal</button>
+                <button type="submit" name="add_hourly_slot" value="1" class="btn btn-primary">➕ Tambahkan Slot</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Hidden Form for Direct Hourly Slot Deletion -->
+<form method="POST" id="deleteHourlySlotForm" style="display:none;">
+    <?php echo csrfInput(); ?>
+    <input type="hidden" name="slot_id" id="dhs_slot_id">
+    <input type="hidden" name="delete_hourly_slot" value="1">
+</form>
+
 <!-- Edit Blocked Date Modal -->
 <div id="editBlockedDateModal" class="modal-overlay" style="display:none;">
     <div class="modal-box">
@@ -940,15 +1079,33 @@ require_once __DIR__ . '/../includes/header.php';
     }
 
     function showEmptySlotModal(s) {
-        document.getElementById('es_info').textContent = s.lapangan_nama + ' · ' + s.tanggal + ' · Mulai ' + s.jam + ' WIB';
+        document.getElementById('es_info').textContent = s.lapangan_nama + ' · ' + s.tanggal + ' · ' + s.jam + ' - ' + s.jam_selesai + ' WIB';
         document.getElementById('es_blk_lap').value = s.lapangan_id;
         document.getElementById('es_blk_tgl').value = s.tanggal;
         document.getElementById('es_blk_waktu').value = s.waktu_mulai;
         document.getElementById('es_bk_lap').value = s.lapangan_id;
         document.getElementById('es_bk_tgl').value = s.tanggal;
         document.getElementById('es_bk_waktu').value = s.waktu_mulai;
+        document.getElementById('es_del_slot_id').value = s.slot_id || '';
         switchEmptyTab('block');
         openModal('emptySlotModal');
+    }
+
+    function openAddHourlySlotModal(lapId) {
+        const sel = document.getElementById('ahs_lap');
+        if (sel) {
+            sel.value = lapId ? String(lapId) : 'all';
+        }
+        openModal('addHourlySlotModal');
+    }
+
+    function confirmDeleteHourlySlot(ev, slotId, jamRange, courtName) {
+        if (ev && ev.stopPropagation) ev.stopPropagation();
+        if (!slotId) return;
+        if (confirm('Hapus slot jam ' + jamRange + ' pada ' + courtName + '? Slot akan langsung hilang dari jadwal admin & halaman pelanggan.')) {
+            document.getElementById('dhs_slot_id').value = slotId;
+            document.getElementById('deleteHourlySlotForm').submit();
+        }
     }
 
     function switchEmptyTab(mode) {

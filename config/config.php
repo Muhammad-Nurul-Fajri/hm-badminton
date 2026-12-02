@@ -35,6 +35,9 @@ function getDB() {
                     PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC
                 ]
             );
+            // Check if jadwal_slots already exists before ensuring schema
+            $hadJadwalSlots = (bool)$db->query("SHOW TABLES LIKE 'jadwal_slots'")->fetchColumn();
+
             // Ensure extended equipment inventory database tables exist
             $db->exec("CREATE TABLE IF NOT EXISTS equipment_types (
                 equipment_type_id INT AUTO_INCREMENT PRIMARY KEY,
