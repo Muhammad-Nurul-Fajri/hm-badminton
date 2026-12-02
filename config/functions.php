@@ -158,9 +158,10 @@ function addLapangan($cabang_id, $nama, $tipe = 'indoor')
     $db = getDB();
     $stmt = $db->prepare("INSERT INTO lapangan (cabang_id, nama, tipe) VALUES (?, ?, ?)");
     $stmt->execute([$cabang_id, $nama, $tipe]);
+    $newId = $db->lastInsertId();
     // Update jumlah_lapangan
     $db->prepare("UPDATE cabang SET jumlah_lapangan = (SELECT COUNT(*) FROM lapangan WHERE cabang_id = ?) WHERE id = ?")->execute([$cabang_id, $cabang_id]);
-    return $db->lastInsertId();
+    return $newId;
 }
 
 function updateLapanganStatus($id, $status)
