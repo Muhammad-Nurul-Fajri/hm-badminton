@@ -1,7 +1,7 @@
 <?php
 /**
  * FILE: pelanggan/pembayaran.php (UPGRADED)
- * FUNGSI: Upload bukti pembayaran (transfer bank) + Validasi batas waktu 15 menit & catatan admin
+ * FUNGSI: Upload bukti pembayaran (transfer bank) + Validasi batas waktu 10 menit & catatan admin
  */
 
 require_once __DIR__ . '/../config/middleware.php';
@@ -20,7 +20,7 @@ if (!$reservasi || $reservasi['user_id'] != $_SESSION['user_id']) {
 }
 
 if ($reservasi['status'] === 'cancelled') {
-    setFlash('Reservasi #' . $reservasi_id . ' sudah dibatalkan (termasuk karena batas waktu pembayaran 15 menit habis). Silakan buat reservasi baru.', 'error');
+    setFlash('Reservasi #' . $reservasi_id . ' sudah dibatalkan (termasuk karena batas waktu pembayaran 10 menit habis). Silakan buat reservasi baru.', 'error');
     redirect('pelanggan/riwayat.php');
 }
 
@@ -38,7 +38,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['upload_bukti'])) {
     // Re-check reservation expiration right before saving
     $freshRes = getReservasiById($reservasi_id);
     if (!$freshRes || $freshRes['status'] === 'cancelled') {
-        setFlash('Waktu pembayaran 15 menit telah habis sehingga reservasi otomatis dibatalkan.', 'error');
+        setFlash('Waktu pembayaran 10 menit telah habis sehingga reservasi otomatis dibatalkan.', 'error');
         redirect('pelanggan/riwayat.php');
     }
 

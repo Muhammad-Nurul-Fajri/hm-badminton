@@ -9,7 +9,7 @@ header('Content-Type: application/json; charset=utf-8');
 require_once __DIR__ . '/../config/functions.php';
 
 try {
-    $db = getDB(); // Juga menjalankan auto-cancel 15 menit & auto-complete jadwal selesai
+    $db = getDB(); // Juga menjalankan auto-cancel 10 menit & auto-complete jadwal selesai
 
     $cabang_id = (int) ($_GET['cabang_id'] ?? 0);
     $lapangan_id = (int) ($_GET['lapangan_id'] ?? 0);

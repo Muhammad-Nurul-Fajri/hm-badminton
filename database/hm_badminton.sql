@@ -221,6 +221,25 @@ CREATE TABLE IF NOT EXISTS blocked_slots (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ============================================================
+-- TABLE: jadwal_slots
+-- Menyimpan master slot jam per lapangan/cabang (dapat ditambah/hapus admin)
+-- ============================================================
+
+CREATE TABLE IF NOT EXISTS jadwal_slots (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    cabang_id INT NOT NULL,
+    lapangan_id INT NULL DEFAULT NULL,
+    jam_mulai TIME NOT NULL,
+    jam_selesai TIME NOT NULL,
+    is_active TINYINT(1) NOT NULL DEFAULT 1,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (cabang_id) REFERENCES cabang(id) ON DELETE CASCADE,
+    FOREIGN KEY (lapangan_id) REFERENCES lapangan(id) ON DELETE CASCADE,
+    UNIQUE KEY uniq_lapangan_slot (lapangan_id, jam_mulai),
+    INDEX idx_jadwal_slot_lookup (cabang_id, lapangan_id, is_active, jam_mulai)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ============================================================
 -- SEED DATA: Cabang
 -- ============================================================
 
@@ -590,7 +609,7 @@ BEGIN
     SET rtd.item_status = 'cancelled'
     WHERE r.status = 'pending'
       AND r.payment_status = 'unpaid'
-      AND r.created_at <= DATE_SUB(NOW(), INTERVAL 15 MINUTE)
+      AND r.created_at <= DATE_SUB(NOW(), INTERVAL 10 MINUTE)
       AND NOT EXISTS (
           SELECT 1 FROM payments p
           WHERE p.reservasi_id = r.id AND p.status IN ('pending', 'verified')
@@ -602,7 +621,7 @@ BEGIN
         rt.updated_at = NOW()
     WHERE r.status = 'pending'
       AND r.payment_status = 'unpaid'
-      AND r.created_at <= DATE_SUB(NOW(), INTERVAL 15 MINUTE)
+      AND r.created_at <= DATE_SUB(NOW(), INTERVAL 10 MINUTE)
       AND NOT EXISTS (
           SELECT 1 FROM payments p
           WHERE p.reservasi_id = r.id AND p.status IN ('pending', 'verified')
@@ -610,11 +629,11 @@ BEGIN
 
     UPDATE reservasi r
     SET r.status = 'cancelled',
-        r.catatan = TRIM(CONCAT(COALESCE(r.catatan, ''), '\n[OTOMATIS DIBATALKAN] Batas waktu pembayaran 15 menit berakhir.')),
+        r.catatan = TRIM(CONCAT(COALESCE(r.catatan, ''), '\n[OTOMATIS DIBATALKAN] Batas waktu pembayaran 10 menit berakhir.')),
         r.updated_at = NOW()
     WHERE r.status = 'pending'
       AND r.payment_status = 'unpaid'
-      AND r.created_at <= DATE_SUB(NOW(), INTERVAL 15 MINUTE)
+      AND r.created_at <= DATE_SUB(NOW(), INTERVAL 10 MINUTE)
       AND NOT EXISTS (
           SELECT 1 FROM payments p
           WHERE p.reservasi_id = r.id AND p.status IN ('pending', 'verified')

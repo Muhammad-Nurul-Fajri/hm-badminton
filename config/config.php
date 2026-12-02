@@ -179,7 +179,36 @@ function getDB() {
                 FOREIGN KEY (lapangan_id) REFERENCES lapangan(id) ON DELETE CASCADE,
                 FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL,
                 INDEX idx_slot_lookup (lapangan_id, tanggal)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+            CREATE TABLE IF NOT EXISTS jadwal_slots (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                cabang_id INT NOT NULL,
+                lapangan_id INT NULL DEFAULT NULL,
+                jam_mulai TIME NOT NULL,
+                jam_selesai TIME NOT NULL,
+                is_active TINYINT(1) NOT NULL DEFAULT 1,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (cabang_id) REFERENCES cabang(id) ON DELETE CASCADE,
+                FOREIGN KEY (lapangan_id) REFERENCES lapangan(id) ON DELETE CASCADE,
+                UNIQUE KEY uniq_lapangan_slot (lapangan_id, jam_mulai),
+                INDEX idx_jadwal_slot_lookup (cabang_id, lapangan_id, is_active, jam_mulai)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;");
+
+        // Auto-seed default hourly slots (08:00 - 24:00) per court when table is first created
+        if (!$hadJadwalSlots) {
+            $courtsForSlots = $db->query("SELECT id, cabang_id FROM lapangan")->fetchAll();
+            if (!empty($courtsForSlots)) {
+                $seedStmt = $db->prepare("INSERT IGNORE INTO jadwal_slots (cabang_id, lapangan_id, jam_mulai, jam_selesai, is_active) VALUES (?, ?, ?, ?, 1)");
+                foreach ($courtsForSlots as $cRow) {
+                    for ($h = 8; $h <= 23; $h++) {
+                        $jm = sprintf('%02d:00:00', $h);
+                        $js = ($h + 1 === 24) ? '24:00:00' : sprintf('%02d:00:00', $h + 1);
+                        $seedStmt->execute([(int)$cRow['cabang_id'], (int)$cRow['id'], $jm, $js]);
+                    }
+                }
+            }
+        }
 
             // Ensure rental_transaction_details has per-item status tracking columns
             $colCheck = $db->query("SHOW COLUMNS FROM rental_transaction_details LIKE 'item_status'")->fetch();

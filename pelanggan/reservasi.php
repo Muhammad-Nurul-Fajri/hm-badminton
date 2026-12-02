@@ -109,7 +109,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['submit_reservasi'])) 
             $updated_reservasi = getReservasiById($reservasi_id);
             $grand_total = $updated_reservasi['total_harga'] ?? $total;
 
-            setFlash('Reservasi berhasil! Total Tagihan (Lapangan + Sewa Alat): ' . formatRupiah($grand_total) . '. Silakan upload bukti pembayaran dalam 15 menit.');
+            setFlash('Reservasi berhasil! Total Tagihan (Lapangan + Sewa Alat): ' . formatRupiah($grand_total) . '. Silakan upload bukti pembayaran dalam 10 menit.');
             redirect('pelanggan/pembayaran.php?reservasi_id=' . $reservasi_id);
         } else {
             setFlash('Slot waktu sudah dipesan orang lain! Silakan pilih slot lain yang tersedia.', 'error');
@@ -383,7 +383,7 @@ require_once __DIR__ . '/../includes/header.php';
                             <div style="font-size:0.85rem; color:#64748B;">
                                 Estimasi Biaya (<span id="sumScheduleText">Pilih slot jadwal</span>)
                             </div>
-                            <div style="font-size:0.82rem; color:#92400E; margin-top:2px;">⏱️ Selesaikan pembayaran maksimal 15 menit setelah konfirmasi reservasi.</div>
+                            <div style="font-size:0.82rem; color:#92400E; margin-top:2px;">⏱️ Selesaikan pembayaran maksimal 10 menit setelah konfirmasi reservasi.</div>
                         </div>
                         <div style="text-align:right;">
                             <div style="font-size:0.85rem; color:#475569;">
