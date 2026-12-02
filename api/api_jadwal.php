@@ -53,7 +53,13 @@ try {
     }
 
     $isHoliday = isDateHoliday($tanggal);
-    $slots = getJadwalTersedia($lapangan_id, $tanggal, $cabang_id, $durasi);
+    $rawSlots = getJadwalTersedia($lapangan_id, $tanggal, $cabang_id, $durasi);
+
+    // Strip internal customer names/IDs for public endpoint privacy
+    $slots = array_map(function ($s) {
+        unset($s['booking_id'], $s['booking_user'], $s['booking_durasi'], $s['booking_waktu_mulai'], $s['block_id']);
+        return $s;
+    }, $rawSlots);
 
     echo json_encode([
         'status' => 'success',

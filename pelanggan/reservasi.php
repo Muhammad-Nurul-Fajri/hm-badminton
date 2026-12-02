@@ -58,6 +58,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['submit_reservasi'])) 
         $errors[] = 'Lapangan tidak tersedia atau sedang dalam perawatan!';
     }
 
+    if (empty($errors) && $waktu_selesai) {
+        $stmtBlkSlot = $db->prepare("SELECT alasan FROM blocked_slots WHERE lapangan_id = ? AND tanggal = ? AND (waktu_mulai < ? AND waktu_selesai > ?) LIMIT 1");
+        $stmtBlkSlot->execute([$lapangan_id, $tanggal, $waktu_selesai, $waktu_mulai]);
+        $blkReason = $stmtBlkSlot->fetchColumn();
+        if ($blkReason !== false) {
+            $errors[] = 'Slot waktu yang dipilih sedang diblokir admin (' . $blkReason . ').';
+        }
+    }
+
     // Collect & validate equipment rental items BEFORE creating reservation
     $rental_items = [];
     if (empty($errors) && isset($_POST['rental_qty']) && is_array($_POST['rental_qty'])) {

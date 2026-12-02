@@ -162,6 +162,23 @@ function getDB() {
                 FOREIGN KEY (equipment_id) REFERENCES equipment(equipment_id) ON DELETE CASCADE,
                 FOREIGN KEY (admin_id) REFERENCES users(id) ON DELETE CASCADE,
                 INDEX idx_maintenance_equip (equipment_id)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+            CREATE TABLE IF NOT EXISTS blocked_slots (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                cabang_id INT NOT NULL,
+                lapangan_id INT NOT NULL,
+                tanggal DATE NOT NULL,
+                waktu_mulai TIME NOT NULL,
+                waktu_selesai TIME NOT NULL,
+                alasan VARCHAR(255) NOT NULL DEFAULT 'Ditutup / Perawatan',
+                created_by INT NULL DEFAULT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                FOREIGN KEY (cabang_id) REFERENCES cabang(id) ON DELETE CASCADE,
+                FOREIGN KEY (lapangan_id) REFERENCES lapangan(id) ON DELETE CASCADE,
+                FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL,
+                INDEX idx_slot_lookup (lapangan_id, tanggal)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;");
 
             // Ensure rental_transaction_details has per-item status tracking columns

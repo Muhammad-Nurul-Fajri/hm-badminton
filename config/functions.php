@@ -170,6 +170,43 @@ function updateLapanganStatus($id, $status)
     return $stmt->execute([$status, $id]);
 }
 
+function updateLapanganAdmin($lapangan_id, $cabang_id, $nama, $tipe, $status)
+{
+    $db = getDB();
+    $nama = trim($nama);
+    if ($nama === '' || !in_array($tipe, ['indoor', 'outdoor']) || !in_array($status, ['tersedia', 'perawatan', 'tidak_aktif'])) {
+        return ['success' => false, 'message' => 'Data lapangan tidak valid.'];
+    }
+    $stmt = $db->prepare("SELECT id FROM lapangan WHERE id = ? AND cabang_id = ?");
+    $stmt->execute([$lapangan_id, $cabang_id]);
+    if (!$stmt->fetch()) {
+        return ['success' => false, 'message' => 'Lapangan tidak ditemukan di cabang Anda.'];
+    }
+    $db->prepare("UPDATE lapangan SET nama = ?, tipe = ?, status = ? WHERE id = ? AND cabang_id = ?")
+        ->execute([$nama, $tipe, $status, $lapangan_id, $cabang_id]);
+    return ['success' => true, 'message' => 'Data lapangan "' . $nama . '" berhasil diperbarui.'];
+}
+
+function deleteLapanganAdmin($lapangan_id, $cabang_id)
+{
+    $db = getDB();
+    $stmt = $db->prepare("SELECT id, nama FROM lapangan WHERE id = ? AND cabang_id = ?");
+    $stmt->execute([$lapangan_id, $cabang_id]);
+    $lap = $stmt->fetch();
+    if (!$lap) {
+        return ['success' => false, 'message' => 'Lapangan tidak ditemukan di cabang Anda.'];
+    }
+    // Guard against deleting court with active upcoming reservations
+    $stmtActive = $db->prepare("SELECT COUNT(*) FROM reservasi WHERE lapangan_id = ? AND status IN ('pending', 'confirmed') AND tanggal >= CURDATE()");
+    $stmtActive->execute([$lapangan_id]);
+    if ((int) $stmtActive->fetchColumn() > 0) {
+        return ['success' => false, 'message' => 'Tidak dapat menghapus "' . $lap['nama'] . '" karena masih memiliki reservasi aktif/mendatang. Set ke Perawatan/Nonaktif atau batalkan reservasi terlebih dahulu.'];
+    }
+    $db->prepare("DELETE FROM lapangan WHERE id = ? AND cabang_id = ?")->execute([$lapangan_id, $cabang_id]);
+    $db->prepare("UPDATE cabang SET jumlah_lapangan = (SELECT COUNT(*) FROM lapangan WHERE cabang_id = ?) WHERE id = ?")->execute([$cabang_id, $cabang_id]);
+    return ['success' => true, 'message' => 'Lapangan "' . $lap['nama'] . '" berhasil dihapus.'];
+}
+
 // ============================================================
 // HARGA FUNCTIONS
 // ============================================================
@@ -273,10 +310,17 @@ function getJadwalTersedia($lapangan_id, $tanggal, $cabang_id = null, $durasi = 
     $isBlocked = isDateBlocked($cabang_id, $tanggal);
     $courtInactive = ($lap['status'] !== 'tersedia');
 
-    $stmt = $db->prepare("SELECT id, waktu_mulai, waktu_selesai, status FROM reservasi 
-        WHERE lapangan_id = ? AND tanggal = ? AND status != 'cancelled'");
+    $stmt = $db->prepare("SELECT r.id, r.waktu_mulai, r.waktu_selesai, r.durasi_jam, r.status, r.payment_status, r.catatan, u.nama as user_nama
+        FROM reservasi r
+        JOIN users u ON r.user_id = u.id
+        WHERE r.lapangan_id = ? AND r.tanggal = ? AND r.status != 'cancelled'");
     $stmt->execute([$lapangan_id, $tanggal]);
     $booked = $stmt->fetchAll();
+
+    // Fetch admin-blocked hourly slots for this court & date
+    $stmtBlk = $db->prepare("SELECT id, waktu_mulai, waktu_selesai, alasan FROM blocked_slots WHERE lapangan_id = ? AND tanggal = ?");
+    $stmtBlk->execute([$lapangan_id, $tanggal]);
+    $blockedSlots = $stmtBlk->fetchAll();
 
     $today = date('Y-m-d');
     $nowTime = date('H:i:s');
@@ -289,10 +333,23 @@ function getJadwalTersedia($lapangan_id, $tanggal, $cabang_id = null, $durasi = 
 
         $isPast = ($tanggal < $today) || ($tanggal === $today && $slot_mulai <= $nowTime);
         $bookedStatus = null;
+        $bookingMeta = null;
         foreach ($booked as $b) {
             if ($slot_mulai < $b['waktu_selesai'] && $slot_selesai > $b['waktu_mulai']) {
                 $bookedStatus = $b['status'];
+                $bookingMeta = $b;
                 break;
+            }
+        }
+
+        $blockMeta = null;
+        if ($bookedStatus === null) {
+            foreach ($blockedSlots as $bs) {
+                if ($slot_mulai < $bs['waktu_selesai'] && $slot_selesai > $bs['waktu_mulai']) {
+                    $bookedStatus = 'blocked';
+                    $blockMeta = $bs;
+                    break;
+                }
             }
         }
 
@@ -302,6 +359,8 @@ function getJadwalTersedia($lapangan_id, $tanggal, $cabang_id = null, $durasi = 
             $reason = 'Diblokir';
         } elseif ($courtInactive) {
             $reason = $lap['status'] === 'perawatan' ? 'Perawatan' : 'Nonaktif';
+        } elseif ($bookedStatus === 'blocked') {
+            $reason = 'Diblokir Admin';
         } elseif ($bookedStatus !== null) {
             $reason = $bookedStatus === 'pending' ? 'Menunggu Bayar' : 'Booked';
         } elseif ($isPast) {
@@ -317,7 +376,15 @@ function getJadwalTersedia($lapangan_id, $tanggal, $cabang_id = null, $durasi = 
             'tersedia' => $tersedia,
             'booked_status' => $bookedStatus,
             'is_past' => $isPast,
-            'reason' => $reason
+            'reason' => $reason,
+            'booking_id' => $bookingMeta ? (int) $bookingMeta['id'] : null,
+            'booking_user' => $bookingMeta ? $bookingMeta['user_nama'] : null,
+            'booking_durasi' => $bookingMeta ? (int) $bookingMeta['durasi_jam'] : null,
+            'booking_waktu_mulai' => $bookingMeta ? $bookingMeta['waktu_mulai'] : null,
+            'block_id' => $blockMeta ? (int) $blockMeta['id'] : null,
+            'block_alasan' => $blockMeta ? $blockMeta['alasan'] : null,
+            'block_waktu_mulai' => $blockMeta ? $blockMeta['waktu_mulai'] : null,
+            'block_waktu_selesai' => $blockMeta ? $blockMeta['waktu_selesai'] : null,
         ];
     }
 
@@ -359,13 +426,22 @@ function createReservasi($user_id, $lapangan_id, $tanggal, $waktu_mulai, $waktu_
 {
     $db = getDB();
 
-    // Cek ketersediaan
+    // Cek ketersediaan pada tabel reservasi
     $stmt = $db->prepare("SELECT COUNT(*) FROM reservasi 
         WHERE lapangan_id = ? AND tanggal = ? AND status != 'cancelled'
         AND (waktu_mulai < ? AND waktu_selesai > ?)");
     $stmt->execute([$lapangan_id, $tanggal, $waktu_selesai, $waktu_mulai]);
 
     if ($stmt->fetchColumn() > 0) {
+        return false;
+    }
+
+    // Cek ketersediaan terhadap slot yang diblokir admin
+    $stmtBlk = $db->prepare("SELECT COUNT(*) FROM blocked_slots
+        WHERE lapangan_id = ? AND tanggal = ?
+        AND (waktu_mulai < ? AND waktu_selesai > ?)");
+    $stmtBlk->execute([$lapangan_id, $tanggal, $waktu_selesai, $waktu_mulai]);
+    if ($stmtBlk->fetchColumn() > 0) {
         return false;
     }
 
@@ -1117,12 +1193,135 @@ function deleteBlockedDate($id, $cabang_id)
     return $stmt->execute([$id, $cabang_id]);
 }
 
+function updateBlockedDate($id, $cabang_id, $tanggal, $alasan)
+{
+    $db = getDB();
+    $alasan = trim($alasan);
+    if ($alasan === '' || empty($tanggal)) {
+        return ['success' => false, 'message' => 'Tanggal dan alasan blokir wajib diisi.'];
+    }
+    try {
+        $stmt = $db->prepare("UPDATE blocked_dates SET tanggal = ?, alasan = ? WHERE id = ? AND cabang_id = ?");
+        $stmt->execute([$tanggal, $alasan, $id, $cabang_id]);
+        return ['success' => true, 'message' => 'Tanggal diblokir berhasil diperbarui.'];
+    } catch (PDOException $e) {
+        return ['success' => false, 'message' => 'Tanggal tersebut sudah ada dalam daftar blokir cabang.'];
+    }
+}
+
 function isDateBlocked($cabang_id, $tanggal)
 {
     $db = getDB();
     $stmt = $db->prepare("SELECT COUNT(*) FROM blocked_dates WHERE cabang_id = ? AND tanggal = ?");
     $stmt->execute([$cabang_id, $tanggal]);
     return $stmt->fetchColumn() > 0;
+}
+
+// ============================================================
+// BLOCKED SLOTS (Per-Court Hourly Slot Blocking)
+// ============================================================
+
+function getBlockedSlots($cabang_id, $tanggal = '')
+{
+    $db = getDB();
+    $where = ["bs.cabang_id = ?"];
+    $params = [$cabang_id];
+    if ($tanggal !== '') {
+        $where[] = "bs.tanggal = ?";
+        $params[] = $tanggal;
+    }
+    $stmt = $db->prepare("SELECT bs.*, l.nama as lapangan_nama, COALESCE(u.nama, 'Admin') as created_by_nama
+        FROM blocked_slots bs
+        JOIN lapangan l ON bs.lapangan_id = l.id
+        LEFT JOIN users u ON bs.created_by = u.id
+        WHERE " . implode(' AND ', $where) . "
+        ORDER BY bs.tanggal DESC, bs.waktu_mulai ASC");
+    $stmt->execute($params);
+    return $stmt->fetchAll();
+}
+
+function addBlockedSlot($cabang_id, $lapangan_id, $tanggal, $waktu_mulai, $durasi, $alasan, $created_by)
+{
+    $db = getDB();
+    $durasi = max(1, (int) $durasi);
+    if (strlen($waktu_mulai) === 5) $waktu_mulai .= ':00';
+    $waktu_selesai = computeEndTime($waktu_mulai, $durasi);
+    if (!$waktu_selesai) {
+        return ['success' => false, 'message' => 'Jam slot harus antara 08:00 dan 24:00 WIB.'];
+    }
+    $alasan = trim($alasan) ?: 'Ditutup Admin';
+
+    // Ensure court belongs to branch
+    $stmtLap = $db->prepare("SELECT id FROM lapangan WHERE id = ? AND cabang_id = ?");
+    $stmtLap->execute([$lapangan_id, $cabang_id]);
+    if (!$stmtLap->fetch()) {
+        return ['success' => false, 'message' => 'Lapangan tidak valid.'];
+    }
+
+    // Check overlap with existing non-cancelled reservation
+    $stmtRes = $db->prepare("SELECT COUNT(*) FROM reservasi WHERE lapangan_id = ? AND tanggal = ? AND status != 'cancelled' AND (waktu_mulai < ? AND waktu_selesai > ?)");
+    $stmtRes->execute([$lapangan_id, $tanggal, $waktu_selesai, $waktu_mulai]);
+    if ((int) $stmtRes->fetchColumn() > 0) {
+        return ['success' => false, 'message' => 'Slot waktu bertabrakan dengan reservasi yang sudah ada!'];
+    }
+
+    // Check overlap with existing blocked slot
+    $stmtBlk = $db->prepare("SELECT COUNT(*) FROM blocked_slots WHERE lapangan_id = ? AND tanggal = ? AND (waktu_mulai < ? AND waktu_selesai > ?)");
+    $stmtBlk->execute([$lapangan_id, $tanggal, $waktu_selesai, $waktu_mulai]);
+    if ((int) $stmtBlk->fetchColumn() > 0) {
+        return ['success' => false, 'message' => 'Slot waktu tersebut sudah diblokir sebelumnya.'];
+    }
+
+    $stmt = $db->prepare("INSERT INTO blocked_slots (cabang_id, lapangan_id, tanggal, waktu_mulai, waktu_selesai, alasan, created_by) VALUES (?, ?, ?, ?, ?, ?, ?)");
+    $stmt->execute([$cabang_id, $lapangan_id, $tanggal, $waktu_mulai, $waktu_selesai, $alasan, $created_by]);
+    return ['success' => true, 'message' => 'Slot waktu berhasil diblokir dan langsung disinkronkan ke halaman pelanggan.'];
+}
+
+function updateBlockedSlot($id, $cabang_id, $lapangan_id, $tanggal, $waktu_mulai, $durasi, $alasan)
+{
+    $db = getDB();
+    $durasi = max(1, (int) $durasi);
+    if (strlen($waktu_mulai) === 5) $waktu_mulai .= ':00';
+    $waktu_selesai = computeEndTime($waktu_mulai, $durasi);
+    if (!$waktu_selesai) {
+        return ['success' => false, 'message' => 'Jam slot harus antara 08:00 dan 24:00 WIB.'];
+    }
+    $alasan = trim($alasan) ?: 'Ditutup Admin';
+
+    $stmtExist = $db->prepare("SELECT id FROM blocked_slots WHERE id = ? AND cabang_id = ?");
+    $stmtExist->execute([$id, $cabang_id]);
+    if (!$stmtExist->fetch()) {
+        return ['success' => false, 'message' => 'Data blokir slot tidak ditemukan.'];
+    }
+
+    $stmtLap = $db->prepare("SELECT id FROM lapangan WHERE id = ? AND cabang_id = ?");
+    $stmtLap->execute([$lapangan_id, $cabang_id]);
+    if (!$stmtLap->fetch()) {
+        return ['success' => false, 'message' => 'Lapangan tidak valid.'];
+    }
+
+    $stmtRes = $db->prepare("SELECT COUNT(*) FROM reservasi WHERE lapangan_id = ? AND tanggal = ? AND status != 'cancelled' AND (waktu_mulai < ? AND waktu_selesai > ?)");
+    $stmtRes->execute([$lapangan_id, $tanggal, $waktu_selesai, $waktu_mulai]);
+    if ((int) $stmtRes->fetchColumn() > 0) {
+        return ['success' => false, 'message' => 'Slot baru bertabrakan dengan reservasi aktif!'];
+    }
+
+    $stmtBlk = $db->prepare("SELECT COUNT(*) FROM blocked_slots WHERE lapangan_id = ? AND tanggal = ? AND id != ? AND (waktu_mulai < ? AND waktu_selesai > ?)");
+    $stmtBlk->execute([$lapangan_id, $tanggal, $id, $waktu_selesai, $waktu_mulai]);
+    if ((int) $stmtBlk->fetchColumn() > 0) {
+        return ['success' => false, 'message' => 'Slot baru bertabrakan dengan blokir slot lainnya!'];
+    }
+
+    $db->prepare("UPDATE blocked_slots SET lapangan_id = ?, tanggal = ?, waktu_mulai = ?, waktu_selesai = ?, alasan = ?, updated_at = NOW() WHERE id = ? AND cabang_id = ?")
+        ->execute([$lapangan_id, $tanggal, $waktu_mulai, $waktu_selesai, $alasan, $id, $cabang_id]);
+    return ['success' => true, 'message' => 'Blokir slot waktu berhasil diperbarui.'];
+}
+
+function deleteBlockedSlot($id, $cabang_id)
+{
+    $db = getDB();
+    $stmt = $db->prepare("DELETE FROM blocked_slots WHERE id = ? AND cabang_id = ?");
+    return $stmt->execute([$id, $cabang_id]);
 }
 
 // ============================================================
@@ -1226,10 +1425,15 @@ function createManualReservasi($admin_id, $cabang_id, $nama_pelanggan, $no_telep
     }
     $total = getHarga($cabang_id, $tanggal, $waktu_mulai, $durasi);
 
-    // Check availability
+    // Check availability against reservations and admin-blocked slots
     $stmt = $db->prepare("SELECT COUNT(*) FROM reservasi WHERE lapangan_id = ? AND tanggal = ? AND status != 'cancelled' AND (waktu_mulai < ? AND waktu_selesai > ?)");
     $stmt->execute([$lapangan_id, $tanggal, $waktu_selesai, $waktu_mulai]);
     if ($stmt->fetchColumn() > 0)
+        return false;
+
+    $stmtBlk = $db->prepare("SELECT COUNT(*) FROM blocked_slots WHERE lapangan_id = ? AND tanggal = ? AND (waktu_mulai < ? AND waktu_selesai > ?)");
+    $stmtBlk->execute([$lapangan_id, $tanggal, $waktu_selesai, $waktu_mulai]);
+    if ($stmtBlk->fetchColumn() > 0)
         return false;
 
     // Validate equipment stock upfront
@@ -1869,14 +2073,48 @@ function restoreEquipmentFromMaintenance($maintenance_id, $admin_id, $notes = ''
 function getEquipmentMaintenanceLogs($cabang_id)
 {
     $db = getDB();
-    $stmt = $db->prepare("SELECT em.*, e.equipment_name, e.brand, u.nama as admin_nama
+    $stmt = $db->prepare("SELECT em.*, e.equipment_name, e.brand, e.model, e.equipment_condition, e.equipment_status, u.nama as admin_nama
         FROM equipment_maintenance em
         JOIN equipment e ON em.equipment_id = e.equipment_id
         JOIN users u ON em.admin_id = u.id
         WHERE e.cabang_id = ?
-        ORDER BY em.start_date DESC");
+        ORDER BY FIELD(em.status, 'In_Progress', 'Completed', 'Cancelled'), em.start_date DESC");
     $stmt->execute([$cabang_id]);
     return $stmt->fetchAll();
+}
+
+function updateMaintenanceLogNotes($maintenance_id, $cabang_id, $notes)
+{
+    $db = getDB();
+    $stmt = $db->prepare("SELECT em.maintenance_id FROM equipment_maintenance em
+        JOIN equipment e ON em.equipment_id = e.equipment_id
+        WHERE em.maintenance_id = ? AND e.cabang_id = ?");
+    $stmt->execute([$maintenance_id, $cabang_id]);
+    if (!$stmt->fetch()) {
+        return false;
+    }
+    $db->prepare("UPDATE equipment_maintenance SET notes = ? WHERE maintenance_id = ?")
+        ->execute([trim($notes), $maintenance_id]);
+    return true;
+}
+
+function deleteMaintenanceLog($maintenance_id, $cabang_id)
+{
+    $db = getDB();
+    $stmt = $db->prepare("SELECT em.maintenance_id, em.status, em.equipment_id FROM equipment_maintenance em
+        JOIN equipment e ON em.equipment_id = e.equipment_id
+        WHERE em.maintenance_id = ? AND e.cabang_id = ?");
+    $stmt->execute([$maintenance_id, $cabang_id]);
+    $row = $stmt->fetch();
+    if (!$row) {
+        return ['success' => false, 'message' => 'Log perawatan tidak ditemukan di cabang Anda.'];
+    }
+    if ($row['status'] === 'In_Progress') {
+        // Ensure equipment status is restored to Available if active maintenance log is deleted
+        $db->prepare("UPDATE equipment SET equipment_status = 'Available' WHERE equipment_id = ?")->execute([$row['equipment_id']]);
+    }
+    $db->prepare("DELETE FROM equipment_maintenance WHERE maintenance_id = ?")->execute([$maintenance_id]);
+    return ['success' => true, 'message' => 'Log perawatan #MT-' . str_pad($maintenance_id, 4, '0', STR_PAD_LEFT) . ' berhasil dihapus.'];
 }
 
 // ============================================================
@@ -2520,6 +2758,13 @@ function updateReservasiAdmin($reservasi_id, $cabang_id, $data, $admin_id = null
         $stmtConflict->execute([$lapangan_id, $tanggal, $reservasi_id, $waktu_selesai, $waktu_mulai]);
         if ((int) $stmtConflict->fetchColumn() > 0) {
             return ['success' => false, 'message' => 'Slot waktu pada lapangan dan tanggal tersebut sudah dipesan!'];
+        }
+
+        $stmtBlk = $db->prepare("SELECT COUNT(*) FROM blocked_slots
+            WHERE lapangan_id = ? AND tanggal = ? AND (waktu_mulai < ? AND waktu_selesai > ?)");
+        $stmtBlk->execute([$lapangan_id, $tanggal, $waktu_selesai, $waktu_mulai]);
+        if ((int) $stmtBlk->fetchColumn() > 0) {
+            return ['success' => false, 'message' => 'Slot waktu pada lapangan dan tanggal tersebut sedang diblokir admin!'];
         }
     }
 

@@ -199,6 +199,28 @@ CREATE TABLE IF NOT EXISTS blocked_dates (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ============================================================
+-- TABLE: blocked_slots
+-- Menyimpan slot jam tertentu yang diblokir admin per lapangan
+-- ============================================================
+
+CREATE TABLE IF NOT EXISTS blocked_slots (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    cabang_id INT NOT NULL,
+    lapangan_id INT NOT NULL,
+    tanggal DATE NOT NULL,
+    waktu_mulai TIME NOT NULL,
+    waktu_selesai TIME NOT NULL,
+    alasan VARCHAR(255) NOT NULL DEFAULT 'Ditutup / Perawatan',
+    created_by INT NULL DEFAULT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    FOREIGN KEY (cabang_id) REFERENCES cabang(id) ON DELETE CASCADE,
+    FOREIGN KEY (lapangan_id) REFERENCES lapangan(id) ON DELETE CASCADE,
+    FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL,
+    INDEX idx_slot_lookup (lapangan_id, tanggal)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ============================================================
 -- SEED DATA: Cabang
 -- ============================================================
 
