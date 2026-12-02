@@ -158,9 +158,16 @@ function addLapangan($cabang_id, $nama, $tipe = 'indoor')
     $db = getDB();
     $stmt = $db->prepare("INSERT INTO lapangan (cabang_id, nama, tipe) VALUES (?, ?, ?)");
     $stmt->execute([$cabang_id, $nama, $tipe]);
-    $newId = $db->lastInsertId();
+    $newId = (int) $db->lastInsertId();
     // Update jumlah_lapangan
     $db->prepare("UPDATE cabang SET jumlah_lapangan = (SELECT COUNT(*) FROM lapangan WHERE cabang_id = ?) WHERE id = ?")->execute([$cabang_id, $cabang_id]);
+    // Seed default hourly slots (08:00 - 24:00) for the new court
+    $slotStmt = $db->prepare("INSERT IGNORE INTO jadwal_slots (cabang_id, lapangan_id, jam_mulai, jam_selesai, is_active) VALUES (?, ?, ?, ?, 1)");
+    for ($h = 8; $h <= 23; $h++) {
+        $jm = sprintf('%02d:00:00', $h);
+        $js = ($h + 1 === 24) ? '24:00:00' : sprintf('%02d:00:00', $h + 1);
+        $slotStmt->execute([$cabang_id, $newId, $jm, $js]);
+    }
     return $newId;
 }
 
@@ -276,7 +283,7 @@ function getHarga($cabang_id, $tanggal, $waktu_mulai, $durasi)
             $total += (int) $rate;
         } else {
             // Fallback tariff
-            if ($hariNum >= 1 && $hariNum <= 4 && !isDateHoliday($tanggal) && $curHour >= 8 && $curHour < 16) {
+            if ($hariNum >= 1 && $hariNum <= 4 && !isDateHoliday($tanggal) && $curHour < 16) {
                 $total += 50000;
             } else {
                 $total += 80000;
@@ -290,6 +297,111 @@ function getHarga($cabang_id, $tanggal, $waktu_mulai, $durasi)
 // ============================================================
 // JADWAL FUNCTIONS
 // ============================================================
+
+function getHourlySlotsByCourt($lapangan_id, $cabang_id = null)
+{
+    $db = getDB();
+    if ($cabang_id === null) {
+        $stmt = $db->prepare("SELECT id, cabang_id, lapangan_id, jam_mulai, jam_selesai FROM jadwal_slots WHERE lapangan_id = ? AND is_active = 1 ORDER BY jam_mulai ASC");
+        $stmt->execute([(int) $lapangan_id]);
+    } else {
+        $stmt = $db->prepare("SELECT id, cabang_id, lapangan_id, jam_mulai, jam_selesai FROM jadwal_slots WHERE cabang_id = ? AND lapangan_id = ? AND is_active = 1 ORDER BY jam_mulai ASC");
+        $stmt->execute([(int) $cabang_id, (int) $lapangan_id]);
+    }
+    return $stmt->fetchAll();
+}
+
+function addHourlyScheduleSlot($cabang_id, $lapangan_target, $jam_mulai)
+{
+    $db = getDB();
+    $cabang_id = (int) $cabang_id;
+
+    if (!preg_match('/^([01]?\d|2[0-3]):00(?::00)?$/', trim((string) $jam_mulai), $m)) {
+        return ['success' => false, 'message' => 'Format jam mulai tidak valid (harus 00:00 - 23:00).'];
+    }
+
+    $startHour = (int) $m[1];
+    $jm = sprintf('%02d:00:00', $startHour);
+    $js = ($startHour + 1 === 24) ? '24:00:00' : sprintf('%02d:00:00', $startHour + 1);
+
+    $courtIds = [];
+    if ($lapangan_target === 'all' || (int) $lapangan_target === 0) {
+        $stmtC = $db->prepare("SELECT id FROM lapangan WHERE cabang_id = ? ORDER BY nama");
+        $stmtC->execute([$cabang_id]);
+        $courtIds = $stmtC->fetchAll(PDO::FETCH_COLUMN);
+        if (empty($courtIds)) {
+            return ['success' => false, 'message' => 'Tidak ada lapangan ditemukan pada cabang ini.'];
+        }
+    } else {
+        $lapId = (int) $lapangan_target;
+        $stmtCheck = $db->prepare("SELECT id FROM lapangan WHERE id = ? AND cabang_id = ?");
+        $stmtCheck->execute([$lapId, $cabang_id]);
+        if (!$stmtCheck->fetch()) {
+            return ['success' => false, 'message' => 'Lapangan tidak valid untuk cabang ini.'];
+        }
+        $courtIds = [$lapId];
+    }
+
+    $stmtUpsert = $db->prepare("INSERT INTO jadwal_slots (cabang_id, lapangan_id, jam_mulai, jam_selesai, is_active)
+        VALUES (?, ?, ?, ?, 1)
+        ON DUPLICATE KEY UPDATE jam_selesai = VALUES(jam_selesai), is_active = 1");
+
+    $added = 0;
+    foreach ($courtIds as $cid) {
+        $stmtUpsert->execute([$cabang_id, (int) $cid, $jm, $js]);
+        $added++;
+    }
+
+    $rangeLabel = substr($jm, 0, 5) . ' - ' . substr($js, 0, 5);
+    return [
+        'success' => true,
+        'message' => 'Slot jam ' . $rangeLabel . ' berhasil ditambahkan untuk ' . $added . ' lapangan dan langsung tersinkron ke halaman pelanggan.'
+    ];
+}
+
+function deleteHourlyScheduleSlot($slot_id, $cabang_id)
+{
+    $db = getDB();
+    $stmt = $db->prepare("DELETE FROM jadwal_slots WHERE id = ? AND cabang_id = ?");
+    $stmt->execute([(int) $slot_id, (int) $cabang_id]);
+    if ($stmt->rowCount() > 0) {
+        return ['success' => true, 'message' => 'Slot jam berhasil dihapus dari jadwal dan tersinkron ke halaman pelanggan.'];
+    }
+    return ['success' => false, 'message' => 'Slot jam tidak ditemukan atau gagal dihapus.'];
+}
+
+function resetDefaultHourlySlots($cabang_id, $lapangan_id = null)
+{
+    $db = getDB();
+    $cabang_id = (int) $cabang_id;
+
+    if ($lapangan_id !== null && (int) $lapangan_id > 0) {
+        $stmtCheck = $db->prepare("SELECT id FROM lapangan WHERE id = ? AND cabang_id = ?");
+        $stmtCheck->execute([(int) $lapangan_id, $cabang_id]);
+        if (!$stmtCheck->fetch()) {
+            return ['success' => false, 'message' => 'Lapangan tidak valid untuk cabang ini.'];
+        }
+        $courtIds = [(int) $lapangan_id];
+    } else {
+        $stmtC = $db->prepare("SELECT id FROM lapangan WHERE cabang_id = ?");
+        $stmtC->execute([$cabang_id]);
+        $courtIds = $stmtC->fetchAll(PDO::FETCH_COLUMN);
+    }
+
+    $stmtUpsert = $db->prepare("INSERT INTO jadwal_slots (cabang_id, lapangan_id, jam_mulai, jam_selesai, is_active)
+        VALUES (?, ?, ?, ?, 1)
+        ON DUPLICATE KEY UPDATE jam_selesai = VALUES(jam_selesai), is_active = 1");
+
+    foreach ($courtIds as $cid) {
+        for ($h = 8; $h <= 23; $h++) {
+            $jm = sprintf('%02d:00:00', $h);
+            $js = ($h + 1 === 24) ? '24:00:00' : sprintf('%02d:00:00', $h + 1);
+            $stmtUpsert->execute([$cabang_id, (int) $cid, $jm, $js]);
+        }
+    }
+
+    return ['success' => true, 'message' => 'Slot jam default (08:00 - 24:00) berhasil dipulihkan untuk ' . count($courtIds) . ' lapangan.'];
+}
 
 function getJadwalTersedia($lapangan_id, $tanggal, $cabang_id = null, $durasi = 1)
 {
@@ -323,14 +435,18 @@ function getJadwalTersedia($lapangan_id, $tanggal, $cabang_id = null, $durasi = 
     $stmtBlk->execute([$lapangan_id, $tanggal]);
     $blockedSlots = $stmtBlk->fetchAll();
 
+    // Fetch active configured hourly slots from database
+    $configuredSlots = getHourlySlotsByCourt($lapangan_id, $cabang_id);
+
     $today = date('Y-m-d');
     $nowTime = date('H:i:s');
 
-    // First build single-hour availability (08:00 - 23:00)
+    // First build single-hour availability from configured jadwal_slots
     $hourly = [];
-    for ($i = 8; $i <= 23; $i++) {
+    foreach ($configuredSlots as $cs) {
+        $i = (int) substr($cs['jam_mulai'], 0, 2);
         $slot_mulai = sprintf('%02d:00:00', $i);
-        $slot_selesai = ($i + 1 === 24) ? '24:00:00' : sprintf('%02d:00:00', $i + 1);
+        $slot_selesai = ($cs['jam_selesai'] === '24:00:00' || $i + 1 === 24) ? '24:00:00' : sprintf('%02d:00:00', $i + 1);
 
         $isPast = ($tanggal < $today) || ($tanggal === $today && $slot_mulai <= $nowTime);
         $bookedStatus = null;
@@ -369,6 +485,7 @@ function getJadwalTersedia($lapangan_id, $tanggal, $cabang_id = null, $durasi = 
         }
 
         $hourly[$i] = [
+            'slot_id' => (int) $cs['id'],
             'hour' => $i,
             'jam' => sprintf('%02d:00', $i),
             'jam_selesai' => sprintf('%02d:00', $i + 1),
@@ -391,8 +508,7 @@ function getJadwalTersedia($lapangan_id, $tanggal, $cabang_id = null, $durasi = 
 
     // Determine whether each slot can serve as start time for selected duration
     $jadwal = [];
-    for ($i = 8; $i <= 23; $i++) {
-        $item = $hourly[$i];
+    foreach ($hourly as $i => $item) {
         $canStart = $item['tersedia'];
         $startReason = $item['reason'];
         $endHourDurasi = $i + $durasi;
@@ -404,7 +520,12 @@ function getJadwalTersedia($lapangan_id, $tanggal, $cabang_id = null, $durasi = 
         } elseif ($canStart && $durasi > 1) {
             for ($offset = 1; $offset < $durasi; $offset++) {
                 $nextH = $i + $offset;
-                if (!isset($hourly[$nextH]) || !$hourly[$nextH]['tersedia']) {
+                if (!isset($hourly[$nextH])) {
+                    $canStart = false;
+                    $startReason = 'Slot Berikutnya Tidak Aktif';
+                    break;
+                }
+                if (!$hourly[$nextH]['tersedia']) {
                     $canStart = false;
                     $startReason = 'Bentrok Durasi';
                     break;
@@ -432,6 +553,24 @@ function getJadwalTersedia($lapangan_id, $tanggal, $cabang_id = null, $durasi = 
 function createReservasi($user_id, $lapangan_id, $tanggal, $waktu_mulai, $waktu_selesai, $durasi, $total_harga, $catatan)
 {
     $db = getDB();
+
+    // Pastikan setiap jam dalam rentang durasi masih aktif di tabel jadwal_slots
+    $startHour = (int) substr($waktu_mulai, 0, 2);
+    $durasiInt = max(1, (int) $durasi);
+    $configuredSlots = getHourlySlotsByCourt($lapangan_id);
+    if (!empty($configuredSlots)) {
+        $activeHours = [];
+        foreach ($configuredSlots as $cs) {
+            $activeHours[(int) substr($cs['jam_mulai'], 0, 2)] = true;
+        }
+        for ($h = 0; $h < $durasiInt; $h++) {
+            if (!isset($activeHours[$startHour + $h])) {
+                return false;
+            }
+        }
+    } else {
+        return false;
+    }
 
     // Cek ketersediaan pada tabel reservasi
     $stmt = $db->prepare("SELECT COUNT(*) FROM reservasi 
@@ -1413,7 +1552,7 @@ function computeEndTime($waktu_mulai, $durasi)
 {
     $startHour = (int) substr($waktu_mulai, 0, 2);
     $endHour = $startHour + max(1, (int) $durasi);
-    if ($startHour < 8 || $endHour > 24) {
+    if ($startHour < 0 || $endHour > 24) {
         return false;
     }
     return ($endHour === 24) ? '24:00:00' : sprintf('%02d:00:00', $endHour);
@@ -2211,7 +2350,7 @@ function restoreEquipmentInventory($rental_id, $admin_id = null, $notes = '', $c
 }
 
 /**
- * PHP-level sync: auto-cancel pending unpaid reservations whose 15-minute payment window expired.
+ * PHP-level sync: auto-cancel pending unpaid reservations whose 10-minute payment window expired.
  */
 function cancelExpiredUnpaidReservations($db = null)
 {
@@ -2222,7 +2361,7 @@ function cancelExpiredUnpaidReservations($db = null)
         $stmt = $db->query("SELECT r.id, r.catatan FROM reservasi r
             WHERE r.status = 'pending'
               AND r.payment_status = 'unpaid'
-              AND r.created_at <= DATE_SUB(NOW(), INTERVAL 15 MINUTE)
+              AND r.created_at <= DATE_SUB(NOW(), INTERVAL 10 MINUTE)
               AND NOT EXISTS (
                   SELECT 1 FROM payments p
                   WHERE p.reservasi_id = r.id AND p.status IN ('pending', 'verified')
@@ -2237,7 +2376,7 @@ function cancelExpiredUnpaidReservations($db = null)
         $ids = [];
         foreach ($expired as $row) {
             $newNote = trim((string) $row['catatan']);
-            $expireTag = '[OTOMATIS DIBATALKAN] Batas waktu pembayaran 15 menit berakhir.';
+            $expireTag = '[OTOMATIS DIBATALKAN] Batas waktu pembayaran 10 menit berakhir.';
             if (strpos($newNote, $expireTag) === false) {
                 $newNote = $newNote ? ($newNote . "\n" . $expireTag) : $expireTag;
             }
@@ -2264,7 +2403,7 @@ function cancelExpiredUnpaidReservations($db = null)
 }
 
 /**
- * Get remaining payment window seconds (900s = 15 minutes) if reservation is awaiting first payment upload.
+ * Get remaining payment window seconds (600s = 10 minutes) if reservation is awaiting first payment upload.
  * Returns null if countdown does not apply (already paid/confirmed/cancelled or has pending payment awaiting verification).
  */
 function getReservationPaymentDeadlineSeconds($reservasi)
@@ -2280,7 +2419,7 @@ function getReservationPaymentDeadlineSeconds($reservasi)
     }
 
     $createdTs = strtotime($reservasi['created_at']);
-    $deadlineTs = $createdTs + (15 * 60);
+    $deadlineTs = $createdTs + (10 * 60);
     return max(0, $deadlineTs - time());
 }
 
