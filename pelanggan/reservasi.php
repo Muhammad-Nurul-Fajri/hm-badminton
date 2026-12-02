@@ -507,7 +507,11 @@ function loadDynamicSchedule() {
             }
 
             let html = '';
-            (data.slots || []).forEach(slot => {
+            const slotsList = data.slots || [];
+            if (slotsList.length === 0) {
+                html = '<div style="grid-column:1 / -1; padding:16px; text-align:center; background:#F8FAFC; border:1px dashed #CBD5E1; border-radius:10px; color:#64748B;">Belum ada slot jam operasional aktif untuk lapangan ini.</div>';
+            }
+            slotsList.forEach(slot => {
                 const canStart = !!slot.can_start;
                 let cls = 'tersedia';
                 if (!canStart) {
