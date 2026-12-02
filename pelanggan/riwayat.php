@@ -1,7 +1,7 @@
 <?php
 /**
  * FILE: pelanggan/riwayat.php (UPGRADED)
- * FUNGSI: Menampilkan riwayat reservasi pelanggan + Batas Waktu Pembayaran 15 Menit (Auto-Cancel)
+ * FUNGSI: Menampilkan riwayat reservasi pelanggan + Batas Waktu Pembayaran 10 Menit (Auto-Cancel)
  */
 
 require_once __DIR__ . '/../config/middleware.php';
@@ -41,16 +41,26 @@ require_once __DIR__ . '/../includes/header.php';
         border: 1px solid #FDE68A;
         margin-top: 4px;
     }
+
     .countdown-pill.urgent {
         background: #FEE2E2;
         color: #991B1B;
         border-color: #FECACA;
         animation: pulseWarn 1.2s infinite;
     }
+
     @keyframes pulseWarn {
-        0%, 100% { opacity: 1; }
-        50% { opacity: 0.7; }
+
+        0%,
+        100% {
+            opacity: 1;
+        }
+
+        50% {
+            opacity: 0.7;
+        }
     }
+
     .policy-banner {
         display: flex;
         align-items: center;
@@ -77,7 +87,9 @@ require_once __DIR__ . '/../includes/header.php';
         <div class="policy-banner">
             <span style="font-size:1.3rem;">⏱️</span>
             <div>
-                <strong>Kebijakan Batas Pembayaran 15 Menit:</strong> Reservasi berstatus <em>Menunggu</em> yang belum diunggah bukti pembayarannya dalam waktu <strong>15 menit</strong> sejak dibuat akan <strong>dibatalkan secara otomatis</strong> agar slot jadwal dapat digunakan pelanggan lain.
+                <strong>Kebijakan Batas Pembayaran 10 Menit:</strong> Reservasi berstatus <em>Menunggu</em> yang belum
+                diunggah bukti pembayarannya dalam waktu <strong>10 menit</strong> sejak dibuat akan <strong>dibatalkan
+                    secara otomatis</strong> agar slot jadwal dapat digunakan pelanggan lain.
             </div>
         </div>
 
@@ -113,8 +125,10 @@ require_once __DIR__ . '/../includes/header.php';
                                 $hasPendingProof = false;
                                 $hasRejectedProof = false;
                                 foreach ($paymentsForRes as $pf) {
-                                    if ($pf['status'] === 'pending') $hasPendingProof = true;
-                                    if ($pf['status'] === 'rejected') $hasRejectedProof = true;
+                                    if ($pf['status'] === 'pending')
+                                        $hasPendingProof = true;
+                                    if ($pf['status'] === 'rejected')
+                                        $hasRejectedProof = true;
                                 }
                                 $rental = getRentalByBookingId($r['id']);
                                 $rentalItems = $rental ? getRentalDetailsWithEquipment($rental['rental_id']) : [];
@@ -126,7 +140,8 @@ require_once __DIR__ . '/../includes/header.php';
                                     </td>
                                     <td>
                                         <strong><?php echo htmlspecialchars($r['cabang_nama'] ?? '-'); ?></strong><br>
-                                        <small style="color:#64748B;"><?php echo htmlspecialchars($r['lapangan_nama'] ?? '-'); ?></small>
+                                        <small
+                                            style="color:#64748B;"><?php echo htmlspecialchars($r['lapangan_nama'] ?? '-'); ?></small>
                                         <?php if (!empty($rentalItems)): ?>
                                             <div style="font-size:0.75rem; color:#475569; margin-top:3px;">
                                                 🎾 <?php echo count($rentalItems); ?> item alat disewa
@@ -136,18 +151,21 @@ require_once __DIR__ . '/../includes/header.php';
                                     <td>
                                         <?php echo htmlspecialchars(getHariIndo($r['tanggal']) . ', ' . formatTanggal($r['tanggal'])); ?><br>
                                         <small style="color:#475569;">
-                                            <?php echo htmlspecialchars(substr($r['waktu_mulai'], 0, 5) . ' - ' . substr($r['waktu_selesai'], 0, 5)); ?> WIB
+                                            <?php echo htmlspecialchars(substr($r['waktu_mulai'], 0, 5) . ' - ' . substr($r['waktu_selesai'], 0, 5)); ?>
+                                            WIB
                                         </small>
                                     </td>
                                     <td><?php echo (int) $r['durasi_jam']; ?> jam</td>
                                     <td><strong><?php echo htmlspecialchars(formatRupiah($r['total_harga'])); ?></strong></td>
                                     <td>
-                                        <span id="status-badge-<?php echo (int) $r['id']; ?>" class="badge <?php echo htmlspecialchars(getStatusBadgeClass($r['status'])); ?>">
+                                        <span id="status-badge-<?php echo (int) $r['id']; ?>"
+                                            class="badge <?php echo htmlspecialchars(getStatusBadgeClass($r['status'])); ?>">
                                             <?php echo htmlspecialchars(getStatusLabel($r['status'])); ?>
                                         </span>
                                     </td>
                                     <td>
-                                        <span class="badge <?php echo htmlspecialchars(getPaymentStatusBadgeClass($r['payment_status'])); ?>">
+                                        <span
+                                            class="badge <?php echo htmlspecialchars(getPaymentStatusBadgeClass($r['payment_status'])); ?>">
                                             <?php echo htmlspecialchars(getPaymentStatusLabel($r['payment_status'])); ?>
                                         </span>
                                         <?php if ($hasRejectedProof && $r['payment_status'] === 'unpaid'): ?>
@@ -157,9 +175,10 @@ require_once __DIR__ . '/../includes/header.php';
                                     <td>
                                         <?php if ($remainingSec !== null): ?>
                                             <div class="countdown-pill <?php echo $remainingSec <= 180 ? 'urgent' : ''; ?>"
-                                                 data-res-id="<?php echo (int) $r['id']; ?>"
-                                                 data-remaining="<?php echo (int) $remainingSec; ?>">
-                                                ⏱️ <span class="cd-text"><?php echo sprintf('%02d:%02d', floor($remainingSec / 60), $remainingSec % 60); ?></span>
+                                                data-res-id="<?php echo (int) $r['id']; ?>"
+                                                data-remaining="<?php echo (int) $remainingSec; ?>">
+                                                ⏱️ <span
+                                                    class="cd-text"><?php echo sprintf('%02d:%02d', floor($remainingSec / 60), $remainingSec % 60); ?></span>
                                             </div>
                                         <?php elseif ($r['status'] === 'pending' && $hasPendingProof): ?>
                                             <span class="badge badge-info">⏳ Menunggu Verifikasi</span>
@@ -172,22 +191,22 @@ require_once __DIR__ . '/../includes/header.php';
                                     <td class="action-cell" id="actions-<?php echo (int) $r['id']; ?>">
                                         <?php if ($r['status'] === 'pending' && $r['payment_status'] === 'unpaid'): ?>
                                             <a href="<?php echo BASE_URL; ?>pelanggan/pembayaran.php?reservasi_id=<?php echo (int) $r['id']; ?>"
-                                               class="btn btn-sm btn-primary">
+                                                class="btn btn-sm btn-primary">
                                                 💳 <?php echo $hasPendingProof ? 'Detail Bayar' : 'Bayar'; ?>
                                             </a>
                                             <a href="<?php echo BASE_URL; ?>pelanggan/batal.php?id=<?php echo (int) $r['id']; ?>"
-                                               class="btn btn-sm btn-danger"
-                                               onclick="return confirm('Yakin batalkan reservasi ini?')">
+                                                class="btn btn-sm btn-danger"
+                                                onclick="return confirm('Yakin batalkan reservasi ini?')">
                                                 ✕ Batal
                                             </a>
                                         <?php elseif ($r['status'] === 'confirmed' || $r['status'] === 'completed' || $r['payment_status'] === 'paid'): ?>
                                             <a href="<?php echo BASE_URL; ?>pelanggan/tiket.php?id=<?php echo (int) $r['id']; ?>"
-                                               class="btn btn-sm btn-success">
+                                                class="btn btn-sm btn-success">
                                                 🎫 Tiket
                                             </a>
                                         <?php elseif ($r['payment_status'] === 'dp_paid'): ?>
                                             <a href="<?php echo BASE_URL; ?>pelanggan/pembayaran.php?reservasi_id=<?php echo (int) $r['id']; ?>"
-                                               class="btn btn-sm btn-primary">
+                                                class="btn btn-sm btn-primary">
                                                 💳 Lunasi
                                             </a>
                                         <?php else: ?>
@@ -205,61 +224,61 @@ require_once __DIR__ . '/../includes/header.php';
 </div>
 
 <script>
-(function() {
-    const pills = document.querySelectorAll('.countdown-pill[data-remaining]');
-    if (!pills.length) return;
+    (function () {
+        const pills = document.querySelectorAll('.countdown-pill[data-remaining]');
+        if (!pills.length) return;
 
-    let expiringTriggered = false;
+        let expiringTriggered = false;
 
-    function formatMMSS(sec) {
-        const m = Math.floor(sec / 60);
-        const s = sec % 60;
-        return String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
-    }
-
-    function triggerServerExpire(pill) {
-        const resId = pill.getAttribute('data-res-id');
-        if (!expiringTriggered) {
-            expiringTriggered = true;
-            fetch('?ajax_expire=1', { cache: 'no-store' })
-                .then(r => r.json())
-                .catch(() => {})
-                .finally(() => {
-                    expiringTriggered = false;
-                });
+        function formatMMSS(sec) {
+            const m = Math.floor(sec / 60);
+            const s = sec % 60;
+            return String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
         }
-        pill.outerHTML = '<small style="color:#DC2626; font-weight:700;">⏱️ Kedaluwarsa (Dibatalkan)</small>';
-        const badge = document.getElementById('status-badge-' + resId);
-        if (badge) {
-            badge.className = 'badge badge-cancelled';
-            badge.textContent = 'Dibatalkan';
-        }
-        const actions = document.getElementById('actions-' + resId);
-        if (actions) {
-            actions.innerHTML = '<span style="color:#CBD5E1;">—</span>';
-        }
-    }
 
-    setInterval(() => {
-        document.querySelectorAll('.countdown-pill[data-remaining]').forEach(pill => {
-            let rem = parseInt(pill.getAttribute('data-remaining'), 10);
-            if (isNaN(rem) || rem <= 0) {
-                triggerServerExpire(pill);
-                return;
+        function triggerServerExpire(pill) {
+            const resId = pill.getAttribute('data-res-id');
+            if (!expiringTriggered) {
+                expiringTriggered = true;
+                fetch('?ajax_expire=1', { cache: 'no-store' })
+                    .then(r => r.json())
+                    .catch(() => { })
+                    .finally(() => {
+                        expiringTriggered = false;
+                    });
             }
-            rem -= 1;
-            pill.setAttribute('data-remaining', rem);
-            const txt = pill.querySelector('.cd-text');
-            if (txt) txt.textContent = formatMMSS(rem);
-            if (rem <= 180) {
-                pill.classList.add('urgent');
+            pill.outerHTML = '<small style="color:#DC2626; font-weight:700;">⏱️ Kedaluwarsa (Dibatalkan)</small>';
+            const badge = document.getElementById('status-badge-' + resId);
+            if (badge) {
+                badge.className = 'badge badge-cancelled';
+                badge.textContent = 'Dibatalkan';
             }
-            if (rem <= 0) {
-                triggerServerExpire(pill);
+            const actions = document.getElementById('actions-' + resId);
+            if (actions) {
+                actions.innerHTML = '<span style="color:#CBD5E1;">—</span>';
             }
-        });
-    }, 1000);
-})();
+        }
+
+        setInterval(() => {
+            document.querySelectorAll('.countdown-pill[data-remaining]').forEach(pill => {
+                let rem = parseInt(pill.getAttribute('data-remaining'), 10);
+                if (isNaN(rem) || rem <= 0) {
+                    triggerServerExpire(pill);
+                    return;
+                }
+                rem -= 1;
+                pill.setAttribute('data-remaining', rem);
+                const txt = pill.querySelector('.cd-text');
+                if (txt) txt.textContent = formatMMSS(rem);
+                if (rem <= 180) {
+                    pill.classList.add('urgent');
+                }
+                if (rem <= 0) {
+                    triggerServerExpire(pill);
+                }
+            });
+        }, 1000);
+    })();
 </script>
 
 <?php require_once __DIR__ . '/../includes/footer.php'; ?>
