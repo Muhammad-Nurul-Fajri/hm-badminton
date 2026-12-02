@@ -305,7 +305,9 @@ require_once __DIR__ . '/../includes/header.php';
                             <span class="legend-item"><span class="legend-dot unavail"></span> Waktu Lewat / Bentrok Durasi</span>
                         </div>
 
-                        <label style="font-weight:600; margin-bottom:8px; display:block;">Pilih Waktu Mulai:</label>
+                        <label id="slotDurationLabel" style="font-weight:600; margin-bottom:8px; display:block;">
+                            Pilih Waktu Mulai (Durasi <?php echo $selected_durasi; ?> Jam · Operasional hingga 24:00 WIB):
+                        </label>
 
                         <div class="jadwal-grid" id="jadwalGrid">
                             <?php foreach ($initialSlots as $slot): ?>
@@ -315,14 +317,16 @@ require_once __DIR__ . '/../includes/header.php';
                                 if (!$canStart) {
                                     $slotClass = !empty($slot['booked_status']) ? 'booked' : 'unavailable';
                                 }
+                                $rangeText = $slot['display_range'] ?? ($slot['jam'] . ' - ' . ($slot['jam_selesai_durasi'] ?? $slot['jam_selesai']));
                                 ?>
                                 <label class="jadwal-slot <?php echo $slotClass; ?>">
                                     <input type="radio" name="waktu_mulai"
                                            value="<?php echo htmlspecialchars($slot['waktu_mulai']); ?>"
                                            data-harga="<?php echo (int) ($slot['harga'] ?? 0); ?>"
+                                           data-range="<?php echo htmlspecialchars($rangeText); ?>"
                                            <?php echo !$canStart ? 'disabled' : ''; ?> required>
                                     <span class="jadwal-slot-inner">
-                                        <span class="jam-display"><?php echo htmlspecialchars($slot['jam'] . ' - ' . $slot['jam_selesai']); ?></span>
+                                        <span class="jam-display"><?php echo htmlspecialchars($rangeText); ?></span>
                                         <span class="status-display"><?php echo htmlspecialchars($slot['start_reason'] ?? 'Tersedia'); ?></span>
                                         <?php if ($canStart): ?>
                                             <span class="slot-price-hint"><?php echo formatRupiah($slot['harga']); ?></span>
@@ -376,7 +380,9 @@ require_once __DIR__ . '/../includes/header.php';
 
                     <div class="summary-price-box">
                         <div>
-                            <div style="font-size:0.85rem; color:#64748B;">Estimasi Biaya (Lapangan + Peralatan)</div>
+                            <div style="font-size:0.85rem; color:#64748B;">
+                                Estimasi Biaya (<span id="sumScheduleText">Pilih slot jadwal</span>)
+                            </div>
                             <div style="font-size:0.82rem; color:#92400E; margin-top:2px;">⏱️ Selesaikan pembayaran maksimal 15 menit setelah konfirmasi reservasi.</div>
                         </div>
                         <div style="text-align:right;">
@@ -415,6 +421,14 @@ function formatRupiahJS(num) {
 function updateTotalSummary() {
     const selectedSlot = document.querySelector('input[name="waktu_mulai"]:checked');
     const courtFee = selectedSlot ? parseInt(selectedSlot.getAttribute('data-harga') || '0', 10) : 0;
+    const durasiEl = document.getElementById('selectDurasi');
+    const durVal = durasiEl ? durasiEl.value : '1';
+    const slotRange = selectedSlot ? selectedSlot.getAttribute('data-range') : '';
+
+    const sumSched = document.getElementById('sumScheduleText');
+    if (sumSched) {
+        sumSched.textContent = slotRange ? (slotRange + ' · ' + durVal + ' Jam') : 'Pilih slot jadwal';
+    }
 
     let equipFee = 0;
     document.querySelectorAll('.equip-qty-input').forEach(inp => {
@@ -487,6 +501,11 @@ function loadDynamicSchedule() {
                 }
             }
 
+            const durLabel = document.getElementById('slotDurationLabel');
+            if (durLabel) {
+                durLabel.textContent = 'Pilih Waktu Mulai (Durasi ' + (data.durasi || durasiEl.value) + ' Jam · Operasional hingga 24:00 WIB):';
+            }
+
             let html = '';
             (data.slots || []).forEach(slot => {
                 const canStart = !!slot.can_start;
@@ -497,12 +516,13 @@ function loadDynamicSchedule() {
                 const checkedAttr = (canStart && prevChecked === slot.waktu_mulai) ? 'checked' : '';
                 const disabledAttr = canStart ? '' : 'disabled';
                 const priceHtml = canStart ? `<span class="slot-price-hint">${formatRupiahJS(slot.harga)}</span>` : '';
+                const rangeText = slot.display_range || (slot.jam + ' - ' + (slot.jam_selesai_durasi || slot.jam_selesai));
 
                 html += `
                     <label class="jadwal-slot ${cls}">
-                        <input type="radio" name="waktu_mulai" value="${slot.waktu_mulai}" data-harga="${slot.harga}" ${disabledAttr} ${checkedAttr} required>
+                        <input type="radio" name="waktu_mulai" value="${slot.waktu_mulai}" data-harga="${slot.harga}" data-range="${rangeText}" ${disabledAttr} ${checkedAttr} required>
                         <span class="jadwal-slot-inner">
-                            <span class="jam-display">${slot.jam} - ${slot.jam_selesai}</span>
+                            <span class="jam-display">${rangeText}</span>
                             <span class="status-display">${slot.start_reason}</span>
                             ${priceHtml}
                         </span>

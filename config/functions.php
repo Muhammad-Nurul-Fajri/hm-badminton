@@ -395,10 +395,12 @@ function getJadwalTersedia($lapangan_id, $tanggal, $cabang_id = null, $durasi = 
         $item = $hourly[$i];
         $canStart = $item['tersedia'];
         $startReason = $item['reason'];
+        $endHourDurasi = $i + $durasi;
 
-        if ($canStart && ($i + $durasi) > 24) {
+        if ($canStart && $endHourDurasi > 24) {
             $canStart = false;
-            $startReason = 'Melebihi 24:00';
+            $maxHours = 24 - $i;
+            $startReason = 'Maks. ' . $maxHours . ' Jam (Tutup 24:00)';
         } elseif ($canStart && $durasi > 1) {
             for ($offset = 1; $offset < $durasi; $offset++) {
                 $nextH = $i + $offset;
@@ -410,6 +412,10 @@ function getJadwalTersedia($lapangan_id, $tanggal, $cabang_id = null, $durasi = 
             }
         }
 
+        $displayEndHour = min(24, $endHourDurasi);
+        $item['jam_selesai_durasi'] = sprintf('%02d:00', $displayEndHour);
+        $item['display_range'] = sprintf('%02d:00 - %02d:00', $i, $displayEndHour);
+        $item['durasi'] = $durasi;
         $item['can_start'] = $canStart;
         $item['start_reason'] = $startReason;
         $item['harga'] = getHarga($cabang_id, $tanggal, $item['waktu_mulai'], $durasi);

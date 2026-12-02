@@ -442,8 +442,8 @@ require_once __DIR__ . '/../includes/header.php';
                             ?>
                             <div class="jadwal-admin-slot <?php echo $slotCls; ?>"
                                  <?php echo $onclickJs ? 'onclick="' . $onclickJs . '"' : ''; ?>
-                                 title="<?php echo htmlspecialchars($statusTxt . ($subTxt !== '-' ? ' - ' . $subTxt : '')); ?>">
-                                <span class="jam"><?php echo $j['jam']; ?></span>
+                                 title="<?php echo htmlspecialchars($j['jam'] . ' - ' . $j['jam_selesai'] . ' · ' . $statusTxt . ($subTxt !== '-' ? ' - ' . $subTxt : '')); ?>">
+                                <span class="jam" style="font-size:0.9em;"><?php echo $j['jam'] . ' - ' . $j['jam_selesai']; ?></span>
                                 <span class="status"><?php echo $statusTxt; ?></span>
                                 <span class="slot-sub"><?php echo htmlspecialchars($subTxt); ?></span>
                             </div>
