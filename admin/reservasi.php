@@ -768,8 +768,8 @@ require_once __DIR__ . '/../includes/header.php';
                         <label><i class="bi bi-sort-down"></i> Urutkan Data</label>
                         <select name="sort_quick"
                             onchange="const v=this.value.split('|'); this.form.sort.value=v[0]; this.form.dir.value=v[1]; this.form.submit();">
-                            <option value="id|ASC" <?php echo ($sort_by === 'id' && $sort_dir === 'ASC') ? 'selected' : ''; ?>>ID: Terkecil (Mulai dari ID 1)</option>
-                            <option value="id|DESC" <?php echo ($sort_by === 'id' && $sort_dir === 'DESC') ? 'selected' : ''; ?>>ID: Terbesar</option>
+                            <option value="id|ASC" <?php echo ($sort_by === 'id' && $sort_dir === 'ASC') ? 'selected' : ''; ?>>Kode: Urutan Awal (HM-0001)</option>
+                            <option value="id|DESC" <?php echo ($sort_by === 'id' && $sort_dir === 'DESC') ? 'selected' : ''; ?>>Kode: Terbaru</option>
                             <option value="tanggal|ASC" <?php echo ($sort_by === 'tanggal' && $sort_dir === 'ASC') ? 'selected' : ''; ?>>Tanggal Main: Terdekat</option>
                             <option value="tanggal|DESC" <?php echo ($sort_by === 'tanggal' && $sort_dir === 'DESC') ? 'selected' : ''; ?>>Tanggal Main: Terjauh</option>
                             <option value="created_at|DESC" <?php echo ($sort_by === 'created_at' && $sort_dir === 'DESC') ? 'selected' : ''; ?>>Waktu Dibuat: Terbaru</option>
@@ -829,9 +829,10 @@ require_once __DIR__ . '/../includes/header.php';
                                     <th style="width:36px;">
                                         <input type="checkbox" id="selectAllRows" title="Pilih semua" onclick="toggleAllRows(this)">
                                     </th>
-                                    <th style="width:68px;">
+                                    <th style="width:50px; text-align:center;">No</th>
+                                    <th style="width:120px;">
                                         <a href="<?php echo getSortUrl('id', $sort_by, $sort_dir, $currentFilters); ?>" class="sort-header">
-                                            ID <?php echo getSortIcon('id', $sort_by, $sort_dir); ?>
+                                            Kode <?php echo getSortIcon('id', $sort_by, $sort_dir); ?>
                                         </a>
                                     </th>
                                     <th>
@@ -869,11 +870,16 @@ require_once __DIR__ . '/../includes/header.php';
                                 <?php $rowTotal = count($paginasi['data']); ?>
                                 <?php foreach ($paginasi['data'] as $idx => $r): ?>
                                     <?php
+                                    $rowNum = (($paginasi['page'] - 1) * $paginasi['perPage']) + $idx + 1;
+                                    $kodeRes = formatReservasiCode($r['id'], $r['kode_reservasi'] ?? null);
+                                    $waktuRingkas = formatSlotsListSummary($slotsMap[$r['id']] ?? [], $r['waktu_mulai'], $r['waktu_selesai']);
                                     $rental = getRentalByBookingId($r['id']);
                                     $rentalItems = $rental ? getRentalDetailsWithEquipment($rental['rental_id']) : [];
                                     $payments = getPaymentsByReservasi($r['id']);
                                     $deadlineSec = getReservationPaymentDeadlineSeconds($r);
                                     $rWithExtras = $r;
+                                    $rWithExtras['kode_reservasi'] = $kodeRes;
+                                    $rWithExtras['waktu_ringkas'] = $waktuRingkas;
                                     $rWithExtras['rental_items'] = $rentalItems;
                                     $rWithExtras['payments'] = $payments;
                                     $rWithExtras['cabang_nama'] = $cabangInfo['nama'] ?? 'HM Badminton';
@@ -883,7 +889,8 @@ require_once __DIR__ . '/../includes/header.php';
                                         <td>
                                             <input type="checkbox" class="row-check" name="selected_ids[]" value="<?php echo (int) $r['id']; ?>" onchange="updateBulkToolbar()">
                                         </td>
-                                        <td><span class="id-badge">#<?php echo (int) $r['id']; ?></span></td>
+                                        <td style="text-align:center;"><strong><?php echo $rowNum; ?></strong></td>
+                                        <td><?php echo renderReservasiCodeBadge($r['id'], $kodeRes); ?></td>
                                         <td>
                                             <div class="user-cell">
                                                 <div class="user-avatar-sm"><?php echo strtoupper(substr($r['user_nama'], 0, 1)); ?></div>
@@ -915,7 +922,7 @@ require_once __DIR__ . '/../includes/header.php';
                                                 <span><i class="bi bi-calendar3"></i> <?php echo getHariIndo($r['tanggal']); ?>, <?php echo formatTanggal($r['tanggal']); ?></span>
                                             </div>
                                             <div class="schedule-cell-meta">
-                                                <span><i class="bi bi-clock"></i> <?php echo substr($r['waktu_mulai'], 0, 5); ?>–<?php echo substr($r['waktu_selesai'], 0, 5); ?></span>
+                                                <span><i class="bi bi-clock"></i> <?php echo htmlspecialchars($waktuRingkas); ?></span>
                                                 <span class="dur-chip"><?php echo (int) $r['durasi_jam']; ?> Jam</span>
                                             </div>
                                         </td>
@@ -1398,13 +1405,13 @@ require_once __DIR__ . '/../includes/header.php';
             payHtml = `<div class="detail-item" style="grid-column:1/-1;"><label>Riwayat Pembayaran</label><ul style="margin:4px 0 0 18px;">${plist}</ul></div>`;
         }
         document.getElementById('detailContent').innerHTML = `
-            <div class="detail-item"><label>ID Reservasi</label><p>#${r.id}</p></div>
+            <div class="detail-item"><label>Kode Reservasi</label><p><strong>${r.kode_reservasi || ('HM-' + String(r.id).padStart(4, '0'))}</strong></p></div>
             <div class="detail-item"><label>Pelanggan</label><p>${r.user_nama}</p></div>
             <div class="detail-item"><label>No. HP</label><p>${r.no_telepon}</p></div>
             <div class="detail-item"><label>Email</label><p>${r.user_email || '-'}</p></div>
             <div class="detail-item"><label>Lapangan</label><p>${r.lapangan_nama}</p></div>
             <div class="detail-item"><label>Tanggal Main</label><p>${r.tanggal}</p></div>
-            <div class="detail-item"><label>Waktu</label><p>${r.waktu_mulai.substring(0, 5)} - ${r.waktu_selesai.substring(0, 5)} (${r.durasi_jam} jam)</p></div>
+            <div class="detail-item"><label>Waktu</label><p>${r.waktu_ringkas || (r.waktu_mulai.substring(0, 5) + ' - ' + r.waktu_selesai.substring(0, 5))} (${r.durasi_jam} jam)</p></div>
             <div class="detail-item"><label>Total Tagihan</label><p><strong>${fmt(r.total_harga)}</strong></p></div>
             <div class="detail-item"><label>Status Reservasi</label><p>${String(r.status).toUpperCase()}</p></div>
             <div class="detail-item"><label>Status Bayar</label><p>${String(r.payment_status).toUpperCase()} (Terbayar: ${fmt(r.total_dibayar)})</p></div>
@@ -1428,13 +1435,13 @@ require_once __DIR__ . '/../includes/header.php';
             <div style="text-align:center; margin-bottom:12px;">
                 <h4 style="margin:0; color:#0F172A;">🏸 HM BADMINTON COURT</h4>
                 <small style="color:#64748B;">${r.cabang_nama || 'Cabang'}</small><br>
-                <strong style="font-size:0.9rem;">STRUK RESERVASI #${String(r.id).padStart(5, '0')}</strong>
+                <strong style="font-size:0.9rem;">STRUK RESERVASI ${r.kode_reservasi || ('HM-' + String(r.id).padStart(4, '0'))}</strong>
             </div>
             <hr style="border:none;border-top:1px dashed #CBD5E1;margin:10px 0;">
             <div style="font-size:0.85rem; line-height:1.7;">
                 <div><strong>Pelanggan:</strong> ${r.user_nama} (${r.no_telepon})</div>
                 <div><strong>Lapangan:</strong> ${r.lapangan_nama}</div>
-                <div><strong>Jadwal:</strong> ${r.tanggal} · ${r.waktu_mulai.substring(0,5)} - ${r.waktu_selesai.substring(0,5)} (${r.durasi_jam} jam)</div>
+                <div><strong>Jadwal:</strong> ${r.tanggal} · ${r.waktu_ringkas || (r.waktu_mulai.substring(0,5) + ' - ' + r.waktu_selesai.substring(0,5))} (${r.durasi_jam} jam)</div>
                 <div><strong>Status:</strong> ${String(r.status).toUpperCase()} · <strong>Bayar:</strong> ${String(r.payment_status).toUpperCase()}</div>
             </div>
             ${equipRows}
@@ -1456,7 +1463,7 @@ require_once __DIR__ . '/../includes/header.php';
 
     function showEditModal(r) {
         document.getElementById('edit_res_id').value = r.id;
-        document.getElementById('edit_title_id').textContent = '#' + r.id;
+        document.getElementById('edit_title_id').textContent = r.kode_reservasi || ('HM-' + String(r.id).padStart(4, '0'));
         document.getElementById('edit_customer_info').textContent = 'Pelanggan: ' + r.user_nama + ' (' + r.no_telepon + ')';
         document.getElementById('edit_lapangan_id').value = r.lapangan_id;
         document.getElementById('edit_tanggal').value = r.tanggal;
@@ -1472,7 +1479,7 @@ require_once __DIR__ . '/../includes/header.php';
 
     function showRescheduleModal(r) {
         document.getElementById('rs_res_id').value = r.id;
-        document.getElementById('rs_title_id').textContent = '#' + r.id;
+        document.getElementById('rs_title_id').textContent = r.kode_reservasi || ('HM-' + String(r.id).padStart(4, '0'));
         document.getElementById('rs_info').textContent =
             'Pelanggan: ' + r.user_nama + ' · Jadwal saat ini: ' + r.lapangan_nama + ' (' + r.tanggal + ' ' + r.waktu_mulai.substring(0,5) + '-' + r.waktu_selesai.substring(0,5) + ')';
         document.getElementById('rs_lapangan_id').value = r.lapangan_id;
