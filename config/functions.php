@@ -2026,7 +2026,7 @@ function getReservasiForExport($cabang_id, $dari = '', $sampai = '', $status = '
     $order_col = $sort_by === 'user_nama' ? 'u.nama' : ($sort_by === 'id' ? 'r.id' : 'r.' . $sort_by);
     $whereClause = !empty($where) ? "WHERE " . implode(' AND ', $where) : "";
 
-    $sql = "SELECT r.id, u.nama as pelanggan, u.no_telepon, l.nama as lapangan, r.tanggal, r.waktu_mulai, r.waktu_selesai, r.durasi_jam, r.total_harga, r.status, r.payment_status, r.created_at
+    $sql = "SELECT COALESCE(r.kode_reservasi, CONCAT('HM-', LPAD(r.id, 4, '0'))) as kode_reservasi, u.nama as pelanggan, u.no_telepon, l.nama as lapangan, r.tanggal, r.waktu_mulai, r.waktu_selesai, r.durasi_jam, r.total_harga, r.status, r.payment_status, r.created_at
         FROM reservasi r 
         JOIN lapangan l ON r.lapangan_id = l.id 
         JOIN cabang c ON l.cabang_id = c.id 

@@ -27,22 +27,46 @@ if ($cabang_id > 0) {
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['submit_reservasi'])) {
     $lapangan_id = (int) ($_POST['lapangan_id'] ?? 0);
     $tanggal = $_POST['tanggal'] ?? '';
-    $waktu_mulai = $_POST['waktu_mulai'] ?? '';
     $durasi = max(1, min(6, (int) ($_POST['durasi'] ?? 1)));
     $catatan = trim($_POST['catatan'] ?? '');
+
+    // Collect multi-slot selections (or single fallback)
+    $rawSlots = $_POST['waktu_slots'] ?? [];
+    if (!is_array($rawSlots) || empty($rawSlots)) {
+        if (!empty($_POST['waktu_mulai'])) {
+            $rawSlots = [$_POST['waktu_mulai']];
+        } else {
+            $rawSlots = [];
+        }
+    }
+
+    $cleanSlotsMap = [];
+    foreach ($rawSlots as $st) {
+        if (preg_match('/^([01]?\d|2[0-3]):00(?::00)?$/', trim((string) $st), $m)) {
+            $h = (int) $m[1];
+            $cleanSlotsMap[$h] = sprintf('%02d:00:00', $h);
+        }
+    }
+    ksort($cleanSlotsMap);
+    $selectedSlots = array_values($cleanSlotsMap);
 
     $errors = [];
     if (!$lapangan_id) $errors[] = 'Pilih lapangan!';
     if (empty($tanggal) || $tanggal < date('Y-m-d')) $errors[] = 'Tanggal tidak valid atau sudah lewat!';
-    if (empty($waktu_mulai)) $errors[] = 'Pilih waktu mulai!';
-
-    $waktu_selesai = $waktu_mulai ? computeEndTime($waktu_mulai, $durasi) : false;
-    if (!$waktu_selesai) {
-        $errors[] = 'Waktu selesai melebihi jam operasional (24:00 WIB)!';
+    if (empty($selectedSlots)) {
+        $errors[] = 'Pilih minimal 1 slot jadwal!';
+    } elseif (count($selectedSlots) !== $durasi) {
+        $errors[] = 'Jumlah slot jam yang dipilih (' . count($selectedSlots) . ' slot) harus sama dengan Durasi Bermain (' . $durasi . ' Jam)!';
     }
 
-    if (empty($errors) && $tanggal === date('Y-m-d') && $waktu_mulai <= date('H:i:s')) {
-        $errors[] = 'Slot waktu yang dipilih sudah lewat!';
+    if (empty($errors) && $tanggal === date('Y-m-d')) {
+        $nowTime = date('H:i:s');
+        foreach ($selectedSlots as $jm) {
+            if ($jm <= $nowTime) {
+                $errors[] = 'Salah satu slot waktu (' . substr($jm, 0, 5) . ') sudah lewat!';
+                break;
+            }
+        }
     }
 
     if (empty($errors) && isDateBlocked($cabang_id, $tanggal)) {
@@ -58,12 +82,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['submit_reservasi'])) 
         $errors[] = 'Lapangan tidak tersedia atau sedang dalam perawatan!';
     }
 
-    if (empty($errors) && $waktu_selesai) {
+    if (empty($errors)) {
         $stmtBlkSlot = $db->prepare("SELECT alasan FROM blocked_slots WHERE lapangan_id = ? AND tanggal = ? AND (waktu_mulai < ? AND waktu_selesai > ?) LIMIT 1");
-        $stmtBlkSlot->execute([$lapangan_id, $tanggal, $waktu_selesai, $waktu_mulai]);
-        $blkReason = $stmtBlkSlot->fetchColumn();
-        if ($blkReason !== false) {
-            $errors[] = 'Slot waktu yang dipilih sedang diblokir admin (' . $blkReason . ').';
+        foreach ($selectedSlots as $jm) {
+            $h = (int) substr($jm, 0, 2);
+            $js = ($h + 1 === 24) ? '24:00:00' : sprintf('%02d:00:00', $h + 1);
+            $stmtBlkSlot->execute([$lapangan_id, $tanggal, $js, $jm]);
+            $blkReason = $stmtBlkSlot->fetchColumn();
+            if ($blkReason !== false) {
+                $errors[] = 'Slot ' . substr($jm, 0, 5) . ' sedang diblokir admin (' . $blkReason . ').';
+                break;
+            }
         }
     }
 
@@ -88,16 +117,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['submit_reservasi'])) 
     }
 
     if (empty($errors)) {
-        $total = getHarga($cabang_id, $tanggal, $waktu_mulai, $durasi);
-
-        $reservasi_id = createReservasi(
+        $reservasi_id = createMultiSlotReservasi(
             $_SESSION['user_id'],
             $lapangan_id,
             $tanggal,
-            $waktu_mulai,
-            $waktu_selesai,
-            $durasi,
-            $total,
+            $selectedSlots,
             $catatan
         );
 
@@ -107,17 +131,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['submit_reservasi'])) 
             }
 
             $updated_reservasi = getReservasiById($reservasi_id);
-            $grand_total = $updated_reservasi['total_harga'] ?? $total;
+            $grand_total = $updated_reservasi['total_harga'] ?? 0;
+            $kodeDisplay = formatReservasiCode($reservasi_id, $updated_reservasi['kode_reservasi'] ?? null);
 
-            setFlash('Reservasi berhasil! Total Tagihan (Lapangan + Sewa Alat): ' . formatRupiah($grand_total) . '. Silakan upload bukti pembayaran dalam 10 menit.');
+            setFlash('Reservasi ' . $kodeDisplay . ' berhasil! Total Tagihan (Lapangan + Sewa Alat): ' . formatRupiah($grand_total) . '. Silakan upload bukti pembayaran dalam 10 menit.');
             redirect('pelanggan/pembayaran.php?reservasi_id=' . $reservasi_id);
         } else {
-            setFlash('Slot waktu sudah dipesan orang lain! Silakan pilih slot lain yang tersedia.', 'error');
-            redirect('pelanggan/reservasi.php?cabang=' . $cabang_id . '&tanggal=' . urlencode($tanggal) . '&lapangan=' . $lapangan_id);
+            setFlash('Salah satu slot waktu yang dipilih sudah dipesan atau tidak tersedia! Silakan pilih slot lain.', 'error');
+            redirect('pelanggan/reservasi.php?cabang=' . $cabang_id . '&tanggal=' . urlencode($tanggal) . '&lapangan=' . $lapangan_id . '&durasi=' . $durasi);
         }
     } else {
         setFlash(implode(' ', $errors), 'error');
-        redirect('pelanggan/reservasi.php?cabang=' . $cabang_id . '&tanggal=' . urlencode($tanggal) . '&lapangan=' . $lapangan_id);
+        redirect('pelanggan/reservasi.php?cabang=' . $cabang_id . '&tanggal=' . urlencode($tanggal) . '&lapangan=' . $lapangan_id . '&durasi=' . $durasi);
     }
 }
 
@@ -149,15 +174,17 @@ $selected_tanggal = $_GET['tanggal'] ?? date('Y-m-d');
 if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $selected_tanggal) || $selected_tanggal < date('Y-m-d')) {
     $selected_tanggal = date('Y-m-d');
 }
-$selected_durasi = max(1, min(4, (int) ($_GET['durasi'] ?? 2)));
+$selected_durasi = max(1, min(6, (int) ($_GET['durasi'] ?? 2)));
 $selected_lapangan_id = isset($_GET['lapangan']) ? (int) $_GET['lapangan'] : (!empty($lapangan) ? (int) $lapangan[0]['id'] : 0);
 
-// Initial schedule data synced with DB
+// Initial schedule data synced with DB (individual 1-hour slots for multi-slot picking)
 $initialSlots = [];
 $isSelectedBlocked = false;
+$initialSpecialPromo = null;
 if ($selected_lapangan_id > 0) {
     $isSelectedBlocked = isDateBlocked($cabang_id, $selected_tanggal);
-    $initialSlots = getJadwalTersedia($selected_lapangan_id, $selected_tanggal, $cabang_id, $selected_durasi);
+    $initialSlots = getJadwalTersedia($selected_lapangan_id, $selected_tanggal, $cabang_id, 1);
+    $initialSpecialPromo = getSpecialPromoRuleForDate($cabang_id, $selected_tanggal, $selected_durasi);
 }
 
 $title = 'Buat Reservasi - HM Badminton Court';
@@ -252,10 +279,12 @@ require_once __DIR__ . '/../includes/header.php';
                         <div class="form-group">
                             <label>Durasi Bermain <span class="required">*</span></label>
                             <select name="durasi" id="selectDurasi" required>
-                                <option value="1" <?php echo $selected_durasi === 1 ? 'selected' : ''; ?>>1 Jam</option>
-                                <option value="2" <?php echo $selected_durasi === 2 ? 'selected' : ''; ?>>2 Jam</option>
-                                <option value="3" <?php echo $selected_durasi === 3 ? 'selected' : ''; ?>>3 Jam</option>
-                                <option value="4" <?php echo $selected_durasi === 4 ? 'selected' : ''; ?>>4 Jam <?php echo $cabang_id == 2 ? '(Special Price - Cab Garu)' : ''; ?></option>
+                                <option value="1" <?php echo $selected_durasi === 1 ? 'selected' : ''; ?>>1 Jam (Pilih 1 Slot)</option>
+                                <option value="2" <?php echo $selected_durasi === 2 ? 'selected' : ''; ?>>2 Jam (Pilih 2 Slot)</option>
+                                <option value="3" <?php echo $selected_durasi === 3 ? 'selected' : ''; ?>>3 Jam (Pilih 3 Slot)</option>
+                                <option value="4" <?php echo $selected_durasi === 4 ? 'selected' : ''; ?>>4 Jam (Pilih 4 Slot) <?php echo $cabang_id == 2 ? '· Promo 150K' : ''; ?></option>
+                                <option value="5" <?php echo $selected_durasi === 5 ? 'selected' : ''; ?>>5 Jam (Pilih 5 Slot)</option>
+                                <option value="6" <?php echo $selected_durasi === 6 ? 'selected' : ''; ?>>6 Jam (Pilih 6 Slot)</option>
                             </select>
                         </div>
                     </div>
@@ -283,7 +312,10 @@ require_once __DIR__ . '/../includes/header.php';
                     <div class="form-section">
                         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
                             <h3 style="margin:0;">3. Pilih Jadwal (Per Jam)</h3>
-                            <span id="scheduleSyncBadge" class="badge badge-confirmed" style="font-size:0.78rem;">🔄 Tersinkronisasi dengan Database</span>
+                            <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+                                <span id="slotSelectionCounter" class="badge badge-pending" style="font-size:0.8rem;">Dipilih: 0 / <?php echo $selected_durasi; ?> Jam</span>
+                                <span id="scheduleSyncBadge" class="badge badge-confirmed" style="font-size:0.78rem;">🔄 Tersinkronisasi dengan Database</span>
+                            </div>
                         </div>
 
                         <div class="info-harga" id="infoHargaBanner" style="margin-top:12px;">
@@ -300,35 +332,36 @@ require_once __DIR__ . '/../includes/header.php';
                         </div>
 
                         <div class="jadwal-legend">
-                            <span class="legend-item"><span class="legend-dot avail"></span> Tersedia</span>
+                            <span class="legend-item"><span class="legend-dot avail"></span> Tersedia (Bisa pilih beberapa jam)</span>
                             <span class="legend-item"><span class="legend-dot booked"></span> Sudah Dipesan / Pending</span>
-                            <span class="legend-item"><span class="legend-dot unavail"></span> Waktu Lewat / Bentrok Durasi</span>
+                            <span class="legend-item"><span class="legend-dot unavail"></span> Waktu Lewat / Diblokir</span>
                         </div>
 
                         <label id="slotDurationLabel" style="font-weight:600; margin-bottom:8px; display:block;">
-                            Pilih Waktu Mulai (Durasi <?php echo $selected_durasi; ?> Jam · Operasional hingga 24:00 WIB):
+                            Pilih <span id="targetDurasiNum"><?php echo $selected_durasi; ?></span> Slot Waktu Bermain (boleh jam berbeda, masing-masing 1 jam · Operasional hingga 24:00 WIB):
                         </label>
+                        <div id="slotLimitNotice" style="display:none; margin-bottom:10px; padding:9px 14px; border-radius:8px; background:#FEF3C7; border:1px solid #FDE68A; color:#92400E; font-size:0.85rem; font-weight:600;"></div>
 
                         <div class="jadwal-grid" id="jadwalGrid">
                             <?php foreach ($initialSlots as $slot): ?>
                                 <?php
-                                $canStart = !empty($slot['can_start']);
+                                $canPick = !empty($slot['tersedia']);
                                 $slotClass = 'tersedia';
-                                if (!$canStart) {
+                                if (!$canPick) {
                                     $slotClass = !empty($slot['booked_status']) ? 'booked' : 'unavailable';
                                 }
-                                $rangeText = $slot['display_range'] ?? ($slot['jam'] . ' - ' . ($slot['jam_selesai_durasi'] ?? $slot['jam_selesai']));
+                                $rangeText = $slot['jam'] . ' - ' . $slot['jam_selesai'];
                                 ?>
                                 <label class="jadwal-slot <?php echo $slotClass; ?>">
-                                    <input type="radio" name="waktu_mulai"
+                                    <input type="checkbox" name="waktu_slots[]"
                                            value="<?php echo htmlspecialchars($slot['waktu_mulai']); ?>"
                                            data-harga="<?php echo (int) ($slot['harga'] ?? 0); ?>"
                                            data-range="<?php echo htmlspecialchars($rangeText); ?>"
-                                           <?php echo !$canStart ? 'disabled' : ''; ?> required>
+                                           <?php echo !$canPick ? 'disabled' : ''; ?>>
                                     <span class="jadwal-slot-inner">
                                         <span class="jam-display"><?php echo htmlspecialchars($rangeText); ?></span>
-                                        <span class="status-display"><?php echo htmlspecialchars($slot['start_reason'] ?? 'Tersedia'); ?></span>
-                                        <?php if ($canStart): ?>
+                                        <span class="status-display"><?php echo htmlspecialchars($slot['reason'] ?? 'Tersedia'); ?></span>
+                                        <?php if ($canPick): ?>
                                             <span class="slot-price-hint"><?php echo formatRupiah($slot['harga']); ?></span>
                                         <?php endif; ?>
                                     </span>
