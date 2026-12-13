@@ -20,8 +20,11 @@ if (!$reservasi || $reservasi['user_id'] != $_SESSION['user_id']) {
 }
 
 $payments = getPaymentsByReservasi($id);
+$resSlots = getReservasiSlots($id, $reservasi['waktu_mulai'], $reservasi['waktu_selesai']);
+$waktuRingkas = formatSlotsListSummary($resSlots, $reservasi['waktu_mulai'], $reservasi['waktu_selesai']);
+$kodeDisplay = formatReservasiCode($reservasi['id'], $reservasi['kode_reservasi'] ?? null);
 
-$title = 'Tiket Reservasi #' . $id . ' - HM Badminton Court';
+$title = 'Tiket Reservasi ' . $kodeDisplay . ' - HM Badminton Court';
 $active_page = 'riwayat';
 require_once __DIR__ . '/../includes/header.php';
 ?>
@@ -47,7 +50,7 @@ require_once __DIR__ . '/../includes/header.php';
                         </div>
                     </div>
                     <div class="ticket-id">
-                        <span class="ticket-number">#<?php echo str_pad($reservasi['id'], 5, '0', STR_PAD_LEFT); ?></span>
+                        <span class="ticket-number"><?php echo htmlspecialchars($kodeDisplay); ?></span>
                         <span class="badge <?php echo getStatusBadgeClass($reservasi['status']); ?>"><?php echo getStatusLabel($reservasi['status']); ?></span>
                     </div>
                 </div>
@@ -79,7 +82,7 @@ require_once __DIR__ . '/../includes/header.php';
                         </div>
                         <div class="ticket-detail">
                             <label>Waktu</label>
-                            <p><strong><?php echo htmlspecialchars(substr($reservasi['waktu_mulai'], 0, 5)); ?> - <?php echo htmlspecialchars(substr($reservasi['waktu_selesai'], 0, 5)); ?> WIB</strong> (<?php echo (int)$reservasi['durasi_jam']; ?> jam)</p>
+                            <p><strong><?php echo htmlspecialchars($waktuRingkas); ?> WIB</strong> (<?php echo (int)$reservasi['durasi_jam']; ?> jam)</p>
                         </div>
                     </div>
 

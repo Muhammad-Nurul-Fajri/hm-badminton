@@ -90,8 +90,13 @@ require_once __DIR__ . '/../includes/header.php';
         <?php endif; ?>
 
         <!-- Detail Reservasi -->
+        <?php
+        $resSlots = getReservasiSlots($reservasi['id'], $reservasi['waktu_mulai'], $reservasi['waktu_selesai']);
+        $waktuRingkas = formatSlotsListSummary($resSlots, $reservasi['waktu_mulai'], $reservasi['waktu_selesai']);
+        $kodeDisplay = formatReservasiCode($reservasi['id'], $reservasi['kode_reservasi'] ?? null);
+        ?>
         <div class="content-section">
-            <h2>Detail Reservasi #<?php echo (int) $reservasi['id']; ?></h2>
+            <h2>Detail Reservasi <?php echo renderReservasiCodeBadge($reservasi['id'], $reservasi['kode_reservasi'] ?? null); ?></h2>
             <div class="detail-grid">
                 <div class="detail-item">
                     <label>Cabang</label>
@@ -107,7 +112,7 @@ require_once __DIR__ . '/../includes/header.php';
                 </div>
                 <div class="detail-item">
                     <label>Waktu</label>
-                    <p><?php echo substr($reservasi['waktu_mulai'], 0, 5); ?> - <?php echo substr($reservasi['waktu_selesai'], 0, 5); ?> (<?php echo (int) $reservasi['durasi_jam']; ?> jam)</p>
+                    <p><?php echo htmlspecialchars($waktuRingkas); ?> WIB (<?php echo (int) $reservasi['durasi_jam']; ?> jam)</p>
                 </div>
                 <div class="detail-item">
                     <label>Total Harga</label>

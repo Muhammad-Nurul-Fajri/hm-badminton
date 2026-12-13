@@ -446,21 +446,99 @@ require_once __DIR__ . '/../includes/header.php';
 <script>
 const CABANG_ID = <?php echo (int) $cabang_id; ?>;
 const API_JADWAL_URL = '<?php echo BASE_URL; ?>api/api_jadwal.php';
+let CURRENT_PROMO_RULE = <?php echo json_encode($initialSpecialPromo); ?>;
 
 function formatRupiahJS(num) {
     return 'Rp ' + Number(num || 0).toLocaleString('id-ID');
 }
 
-function updateTotalSummary() {
-    const selectedSlot = document.querySelector('input[name="waktu_mulai"]:checked');
-    const courtFee = selectedSlot ? parseInt(selectedSlot.getAttribute('data-harga') || '0', 10) : 0;
+function getTargetDurasi() {
     const durasiEl = document.getElementById('selectDurasi');
-    const durVal = durasiEl ? durasiEl.value : '1';
-    const slotRange = selectedSlot ? selectedSlot.getAttribute('data-range') : '';
+    return Math.max(1, parseInt(durasiEl ? durasiEl.value : '1', 10) || 1);
+}
 
+function showSlotNotice(msg) {
+    const el = document.getElementById('slotLimitNotice');
+    if (!el) return;
+    if (!msg) {
+        el.style.display = 'none';
+        el.textContent = '';
+    } else {
+        el.style.display = 'block';
+        el.textContent = msg;
+    }
+}
+
+function formatSelectedRangesSummary(checkedInputs) {
+    if (!checkedInputs.length) return '';
+    const sorted = Array.from(checkedInputs).sort((a, b) => a.value.localeCompare(b.value));
+    const blocks = [];
+    let curStart = null;
+    let curEnd = null;
+    sorted.forEach(inp => {
+        const startH = parseInt(inp.value.substring(0, 2), 10);
+        const st = String(startH).padStart(2, '0') + ':00';
+        const en = String(startH + 1).padStart(2, '0') + ':00';
+        if (curStart === null) {
+            curStart = st;
+            curEnd = en;
+        } else if (curEnd === st) {
+            curEnd = en;
+        } else {
+            blocks.push(curStart + ' - ' + curEnd);
+            curStart = st;
+            curEnd = en;
+        }
+    });
+    if (curStart !== null) {
+        blocks.push(curStart + ' - ' + curEnd);
+    }
+    return blocks.join(', ');
+}
+
+function updateTotalSummary() {
+    const targetDurasi = getTargetDurasi();
+    const checkedSlots = document.querySelectorAll('#jadwalGrid input[name="waktu_slots[]"]:checked');
+    const selectedCount = checkedSlots.length;
+
+    const targetNumEl = document.getElementById('targetDurasiNum');
+    if (targetNumEl) targetNumEl.textContent = targetDurasi;
+
+    const counterEl = document.getElementById('slotSelectionCounter');
+    if (counterEl) {
+        if (selectedCount === targetDurasi) {
+            counterEl.className = 'badge badge-confirmed';
+            counterEl.textContent = '✅ Dipilih: ' + selectedCount + ' / ' + targetDurasi + ' Jam Siap';
+        } else {
+            counterEl.className = 'badge badge-pending';
+            counterEl.textContent = 'Dipilih: ' + selectedCount + ' / ' + targetDurasi + ' Jam';
+        }
+    }
+
+    let courtFee = 0;
+    let promoApplied = false;
+    checkedSlots.forEach(inp => {
+        courtFee += parseInt(inp.getAttribute('data-harga') || '0', 10);
+    });
+
+    if (CURRENT_PROMO_RULE && selectedCount === parseInt(CURRENT_PROMO_RULE.special_durasi || '0', 10)) {
+        const promoStart = CURRENT_PROMO_RULE.jam_mulai;
+        const promoEnd = CURRENT_PROMO_RULE.jam_selesai;
+        const allInPromo = Array.from(checkedSlots).every(inp => inp.value >= promoStart && inp.value < promoEnd);
+        if (allInPromo && parseInt(CURRENT_PROMO_RULE.special_price || '0', 10) > 0) {
+            courtFee = parseInt(CURRENT_PROMO_RULE.special_price, 10);
+            promoApplied = true;
+        }
+    }
+
+    const slotRange = formatSelectedRangesSummary(checkedSlots);
     const sumSched = document.getElementById('sumScheduleText');
     if (sumSched) {
-        sumSched.textContent = slotRange ? (slotRange + ' · ' + durVal + ' Jam') : 'Pilih slot jadwal';
+        if (slotRange) {
+            sumSched.textContent = slotRange + ' · ' + selectedCount + '/' + targetDurasi + ' Jam' + (promoApplied ? ' (⭐ Special Promo)' : '');
+        } else {
+            sumSched.textContent = 'Pilih ' + targetDurasi + ' slot jadwal';
+        }
     }
 
     let equipFee = 0;
@@ -491,9 +569,32 @@ function changeQty(invId, delta, maxQty = 99) {
     updateTotalSummary();
 }
 
+function handleSlotToggle(evt) {
+    const cb = evt.target;
+    const targetDurasi = getTargetDurasi();
+    const allChecked = Array.from(document.querySelectorAll('#jadwalGrid input[name="waktu_slots[]"]:checked'));
+
+    if (cb.checked) {
+        if (targetDurasi === 1) {
+            allChecked.forEach(other => {
+                if (other !== cb) other.checked = false;
+            });
+            showSlotNotice('');
+        } else if (allChecked.length > targetDurasi) {
+            cb.checked = false;
+            showSlotNotice('⚠️ Maksimal ' + targetDurasi + ' slot jam sudah dipilih sesuai Durasi Bermain. Hapus salah satu pilihan dulu atau tambah durasi.');
+        } else {
+            showSlotNotice('');
+        }
+    } else {
+        showSlotNotice('');
+    }
+    updateTotalSummary();
+}
+
 function bindSlotListeners() {
-    document.querySelectorAll('input[name="waktu_mulai"]').forEach(radio => {
-        radio.addEventListener('change', updateTotalSummary);
+    document.querySelectorAll('#jadwalGrid input[name="waktu_slots[]"]').forEach(cb => {
+        cb.addEventListener('change', handleSlotToggle);
     });
 }
 
@@ -507,14 +608,16 @@ function loadDynamicSchedule() {
 
     if (!tanggalEl || !durasiEl || !lapEl || !gridEl) return;
 
-    const prevChecked = document.querySelector('input[name="waktu_mulai"]:checked')?.value || '';
+    const targetDurasi = getTargetDurasi();
+    const prevCheckedValues = Array.from(document.querySelectorAll('#jadwalGrid input[name="waktu_slots[]"]:checked')).map(c => c.value);
     if (syncBadge) syncBadge.textContent = '⏳ Menyinkronkan jadwal...';
 
     const params = new URLSearchParams({
         cabang_id: CABANG_ID,
         lapangan_id: lapEl.value,
         tanggal: tanggalEl.value,
-        durasi: durasiEl.value
+        durasi: 1,
+        promo_durasi: targetDurasi
     });
 
     fetch(API_JADWAL_URL + '?' + params.toString(), { cache: 'no-store' })
@@ -525,6 +628,8 @@ function loadDynamicSchedule() {
                 return;
             }
 
+            CURRENT_PROMO_RULE = data.special_promo || null;
+
             if (blockedEl) {
                 if (data.blocked) {
                     blockedEl.style.display = 'block';
@@ -534,33 +639,34 @@ function loadDynamicSchedule() {
                 }
             }
 
-            const durLabel = document.getElementById('slotDurationLabel');
-            if (durLabel) {
-                durLabel.textContent = 'Pilih Waktu Mulai (Durasi ' + (data.durasi || durasiEl.value) + ' Jam · Operasional hingga 24:00 WIB):';
-            }
-
             let html = '';
             const slotsList = data.slots || [];
             if (slotsList.length === 0) {
                 html = '<div style="grid-column:1 / -1; padding:16px; text-align:center; background:#F8FAFC; border:1px dashed #CBD5E1; border-radius:10px; color:#64748B;">Belum ada slot jam operasional aktif untuk lapangan ini.</div>';
             }
+
+            let restoredCount = 0;
             slotsList.forEach(slot => {
-                const canStart = !!slot.can_start;
+                const canPick = !!slot.tersedia;
                 let cls = 'tersedia';
-                if (!canStart) {
+                if (!canPick) {
                     cls = slot.booked_status ? 'booked' : 'unavailable';
                 }
-                const checkedAttr = (canStart && prevChecked === slot.waktu_mulai) ? 'checked' : '';
-                const disabledAttr = canStart ? '' : 'disabled';
-                const priceHtml = canStart ? `<span class="slot-price-hint">${formatRupiahJS(slot.harga)}</span>` : '';
-                const rangeText = slot.display_range || (slot.jam + ' - ' + (slot.jam_selesai_durasi || slot.jam_selesai));
+                let checkedAttr = '';
+                if (canPick && prevCheckedValues.includes(slot.waktu_mulai) && restoredCount < targetDurasi) {
+                    checkedAttr = 'checked';
+                    restoredCount++;
+                }
+                const disabledAttr = canPick ? '' : 'disabled';
+                const priceHtml = canPick ? `<span class="slot-price-hint">${formatRupiahJS(slot.harga)}</span>` : '';
+                const rangeText = slot.jam + ' - ' + slot.jam_selesai;
 
                 html += `
                     <label class="jadwal-slot ${cls}">
-                        <input type="radio" name="waktu_mulai" value="${slot.waktu_mulai}" data-harga="${slot.harga}" data-range="${rangeText}" ${disabledAttr} ${checkedAttr} required>
+                        <input type="checkbox" name="waktu_slots[]" value="${slot.waktu_mulai}" data-harga="${slot.harga}" data-range="${rangeText}" ${disabledAttr} ${checkedAttr}>
                         <span class="jadwal-slot-inner">
                             <span class="jam-display">${rangeText}</span>
-                            <span class="status-display">${slot.start_reason}</span>
+                            <span class="status-display">${slot.reason}</span>
                             ${priceHtml}
                         </span>
                     </label>
@@ -586,11 +692,34 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const tanggalEl = document.getElementById('inputTanggal');
     const durasiEl = document.getElementById('selectDurasi');
-    if (tanggalEl) tanggalEl.addEventListener('change', loadDynamicSchedule);
-    if (durasiEl) durasiEl.addEventListener('change', loadDynamicSchedule);
-    document.querySelectorAll('input[name="lapangan_id"]').forEach(r => {
-        r.addEventListener('change', loadDynamicSchedule);
+    const bookingForm = document.getElementById('bookingForm');
+
+    if (tanggalEl) tanggalEl.addEventListener('change', () => {
+        showSlotNotice('');
+        loadDynamicSchedule();
     });
+    if (durasiEl) durasiEl.addEventListener('change', () => {
+        showSlotNotice('');
+        loadDynamicSchedule();
+    });
+    document.querySelectorAll('input[name="lapangan_id"]').forEach(r => {
+        r.addEventListener('change', () => {
+            showSlotNotice('');
+            loadDynamicSchedule();
+        });
+    });
+
+    if (bookingForm) {
+        bookingForm.addEventListener('submit', e => {
+            const targetDurasi = getTargetDurasi();
+            const checkedCount = document.querySelectorAll('#jadwalGrid input[name="waktu_slots[]"]:checked').length;
+            if (checkedCount !== targetDurasi) {
+                e.preventDefault();
+                showSlotNotice('⚠️ Pilih tepat ' + targetDurasi + ' slot jam bermain sesuai Durasi Bermain (saat ini baru dipilih ' + checkedCount + ' slot).');
+                document.getElementById('jadwalGrid')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            }
+        });
+    }
 
     // Periodic background sync every 30s so bookings/cancellations appear in real-time
     if (document.getElementById('jadwalGrid')) {

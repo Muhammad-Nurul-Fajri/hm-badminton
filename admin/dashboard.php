@@ -18,13 +18,14 @@ $todayStats = getTodayStats($cabang_id);
 $bookingChart = getBookingLast7Days($cabang_id);
 $revenueChart = getRevenueLast7Days($cabang_id);
 
-// Recent bookings (5)
+// Recent bookings (5) - synced with same DB & slot breakdown as admin/reservasi.php & pelanggan/riwayat.php
 $db = getDB();
 $stmt = $db->prepare("SELECT r.*, l.nama as lapangan_nama, u.nama as user_nama, u.no_telepon 
     FROM reservasi r JOIN lapangan l ON r.lapangan_id = l.id JOIN users u ON r.user_id = u.id 
-    WHERE l.cabang_id = ? ORDER BY r.created_at DESC LIMIT 5");
+    WHERE l.cabang_id = ? ORDER BY r.id DESC LIMIT 5");
 $stmt->execute([$cabang_id]);
 $recentBookings = $stmt->fetchAll();
+$recentSlotsMap = getReservasiSlotsMap(array_column($recentBookings, 'id'));
 
 // Pending payments for notification
 $pendingPayments = getPaymentsByCabang($cabang_id, 'pending');
@@ -125,36 +126,42 @@ require_once __DIR__ . '/../includes/header.php';
             <div class="table-responsive">
                 <table class="data-table">
                     <thead>
-                        <tr><th>ID</th><th>Pelanggan</th><th>Lapangan</th><th>Tanggal</th><th>Waktu</th><th>Total</th><th>Status</th><th>Bayar</th><th>Aksi</th></tr>
+                        <tr><th>No</th><th>Kode</th><th>Pelanggan</th><th>Lapangan</th><th>Tanggal</th><th>Waktu</th><th>Total</th><th>Status</th><th>Bayar</th><th>Aksi</th></tr>
                     </thead>
                     <tbody>
-                        <?php $no = count($recentBookings); ?>
-
-                        <?php foreach ($recentBookings as $r): ?>
+                        <?php if (empty($recentBookings)): ?>
+                            <tr>
+                                <td colspan="10" style="text-align:center; padding:28px; color:#64748B;">Belum ada data reservasi untuk cabang ini.</td>
+                            </tr>
+                        <?php else: ?>
+                        <?php foreach ($recentBookings as $idx => $r): ?>
+                        <?php $waktuRingkas = formatSlotsListSummary($recentSlotsMap[$r['id']] ?? [], $r['waktu_mulai'], $r['waktu_selesai']); ?>
                         <tr>
-                            <td><strong>#<?php echo $no--; ?></strong></td>
+                            <td><strong><?php echo $idx + 1; ?></strong></td>
+                            <td><?php echo renderReservasiCodeBadge($r['id'], $r['kode_reservasi'] ?? null); ?></td>
                             <td>
                                 <div class="user-cell">
                                     <div class="user-avatar-sm"><?php echo strtoupper(substr($r['user_nama'], 0, 1)); ?></div>
                                     <div>
-                                        <span><?php echo $r['user_nama']; ?></span>
-                                        <small style="display:block;color:#a0aec0;"><?php echo $r['no_telepon']; ?></small>
+                                        <span><?php echo htmlspecialchars($r['user_nama']); ?></span>
+                                        <small style="display:block;color:#a0aec0;"><?php echo htmlspecialchars($r['no_telepon']); ?></small>
                                     </div>
                                 </div>
                             </td>
-                            <td><?php echo $r['lapangan_nama']; ?></td>
+                            <td><?php echo htmlspecialchars($r['lapangan_nama']); ?></td>
                             <td><?php echo formatTanggal($r['tanggal']); ?></td>
-                            <td><?php echo substr($r['waktu_mulai'], 0, 5); ?> - <?php echo substr($r['waktu_selesai'], 0, 5); ?></td>
+                            <td><?php echo htmlspecialchars($waktuRingkas); ?></td>
                             <td><strong><?php echo formatRupiah($r['total_harga']); ?></strong></td>
                             <td><span class="badge <?php echo getStatusBadgeClass($r['status']); ?>"><?php echo getStatusLabel($r['status']); ?></span></td>
                             <td><span class="badge <?php echo getPaymentStatusBadgeClass($r['payment_status']); ?>"><?php echo getPaymentStatusLabel($r['payment_status']); ?></span></td>
                             <td>
                                 <?php if ($r['status'] === 'pending'): ?>
-                                <a href="<?php echo BASE_URL; ?>admin/konfirmasi.php?id=<?php echo $r['id']; ?>&action=confirm" class="btn btn-sm btn-success" onclick="return confirm('Konfirmasi reservasi #<?php echo $r['id']; ?>?')">✓</a>
+                                <a href="<?php echo BASE_URL; ?>admin/konfirmasi.php?id=<?php echo $r['id']; ?>&action=confirm" class="btn btn-sm btn-success" onclick="return confirm('Konfirmasi reservasi <?php echo htmlspecialchars(formatReservasiCode($r['id'], $r['kode_reservasi'] ?? null)); ?>?')">✓</a>
                                 <?php endif; ?>
                             </td>
                         </tr>
                         <?php endforeach; ?>
+                        <?php endif; ?>
                     </tbody>
                 </table>
             </div>

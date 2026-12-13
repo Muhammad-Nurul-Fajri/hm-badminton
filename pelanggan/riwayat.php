@@ -18,8 +18,9 @@ if (isset($_GET['ajax_expire'])) {
     exit;
 }
 
-// Ambil semua reservasi milik pelanggan yang sedang login
+// Ambil semua reservasi milik pelanggan yang sedang login (tersinkron dengan DB & admin/reservasi.php)
 $reservasi = getReservasiByUser($_SESSION['user_id']);
+$slotsMap = getReservasiSlotsMap(array_column($reservasi, 'id'));
 $totalReservasi = count($reservasi);
 
 $title = 'Riwayat Reservasi - HM Badminton Court';
