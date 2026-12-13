@@ -108,7 +108,8 @@ require_once __DIR__ . '/../includes/header.php';
                     <table class="data-table">
                         <thead>
                             <tr>
-                                <th>No / ID</th>
+                                <th style="width:50px;">No</th>
+                                <th>Kode</th>
                                 <th>Cabang &amp; Lapangan</th>
                                 <th>Tanggal &amp; Waktu</th>
                                 <th>Durasi</th>
@@ -123,7 +124,8 @@ require_once __DIR__ . '/../includes/header.php';
                         <tbody>
                             <?php foreach ($reservasi as $index => $r): ?>
                                 <?php
-                                $nomorReservasi = $totalReservasi - $index;
+                                $nomorReservasi = $index + 1;
+                                $waktuRingkas = formatSlotsListSummary($slotsMap[$r['id']] ?? [], $r['waktu_mulai'], $r['waktu_selesai']);
                                 $remainingSec = getReservationPaymentDeadlineSeconds($r);
                                 $paymentsForRes = getPaymentsByReservasi($r['id']);
 
@@ -147,12 +149,8 @@ require_once __DIR__ . '/../includes/header.php';
                                 ?>
 
                                 <tr id="row-res-<?php echo (int) $r['id']; ?>">
-                                    <td>
-                                        <strong>#<?php echo $nomorReservasi; ?></strong><br>
-                                        <small style="color:#64748B;">
-                                            ID: #<?php echo (int) $r['id']; ?>
-                                        </small>
-                                    </td>
+                                    <td><strong><?php echo $nomorReservasi; ?></strong></td>
+                                    <td><?php echo renderReservasiCodeBadge($r['id'], $r['kode_reservasi'] ?? null); ?></td>
 
                                     <td>
                                         <strong>
@@ -179,14 +177,7 @@ require_once __DIR__ . '/../includes/header.php';
                                         ?><br>
 
                                         <small style="color:#475569;">
-                                            <?php
-                                            echo htmlspecialchars(
-                                                substr($r['waktu_mulai'], 0, 5) .
-                                                ' - ' .
-                                                substr($r['waktu_selesai'], 0, 5)
-                                            );
-                                            ?>
-                                            WIB
+                                            <?php echo htmlspecialchars($waktuRingkas); ?> WIB
                                         </small>
                                     </td>
 

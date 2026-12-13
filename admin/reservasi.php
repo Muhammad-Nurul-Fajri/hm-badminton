@@ -1081,7 +1081,7 @@ require_once __DIR__ . '/../includes/header.php';
                 <div class="form-group">
                     <label>Waktu Mulai</label>
                     <select name="waktu_mulai" id="edit_waktu_mulai" required>
-                        <?php for ($i = 8; $i <= 23; $i++): ?>
+                        <?php for ($i = 0; $i <= 23; $i++): ?>
                             <option value="<?php echo sprintf('%02d:00:00', $i); ?>"><?php echo sprintf('%02d:00', $i); ?></option>
                         <?php endfor; ?>
                     </select>
@@ -1168,7 +1168,7 @@ require_once __DIR__ . '/../includes/header.php';
                 <div class="form-group">
                     <label>Waktu Mulai Baru</label>
                     <select name="waktu_mulai" id="rs_waktu_mulai" required>
-                        <?php for ($i = 8; $i <= 23; $i++): ?>
+                        <?php for ($i = 0; $i <= 23; $i++): ?>
                             <option value="<?php echo sprintf('%02d:00:00', $i); ?>"><?php echo sprintf('%02d:00', $i); ?></option>
                         <?php endfor; ?>
                     </select>
@@ -1269,7 +1269,7 @@ require_once __DIR__ . '/../includes/header.php';
                 <div class="form-group">
                     <label>Waktu Mulai</label>
                     <select name="waktu_mulai" id="wk_waktu_mulai" required onchange="updateWalkinEstimate()">
-                        <?php for ($i = 8; $i <= 23; $i++): ?>
+                        <?php for ($i = 0; $i <= 23; $i++): ?>
                             <option value="<?php echo sprintf('%02d:00:00', $i); ?>"><?php echo sprintf('%02d:00', $i); ?></option>
                         <?php endfor; ?>
                     </select>
