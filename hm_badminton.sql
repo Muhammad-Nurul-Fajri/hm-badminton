@@ -96,6 +96,7 @@ CREATE TABLE IF NOT EXISTS harga (
 
 CREATE TABLE IF NOT EXISTS reservasi (
     id INT AUTO_INCREMENT PRIMARY KEY,
+    kode_reservasi VARCHAR(32) UNIQUE DEFAULT NULL COMMENT 'Kode ikonik reservasi tersinkronisasi (cth: HM-0001)',
     user_id INT NOT NULL COMMENT 'ID pelanggan pemesan',
     lapangan_id INT NOT NULL COMMENT 'ID lapangan yang dipesan',
     tanggal DATE NOT NULL COMMENT 'Tanggal main',
@@ -237,6 +238,27 @@ CREATE TABLE IF NOT EXISTS jadwal_slots (
     FOREIGN KEY (lapangan_id) REFERENCES lapangan(id) ON DELETE CASCADE,
     UNIQUE KEY uniq_lapangan_slot (lapangan_id, jam_mulai),
     INDEX idx_jadwal_slot_lookup (cabang_id, lapangan_id, is_active, jam_mulai)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ============================================================
+-- TABLE: reservasi_slots
+-- Menyimpan slot per-jam spesifik per reservasi (mendukung multi-slot tidak berurutan)
+-- ============================================================
+
+CREATE TABLE IF NOT EXISTS reservasi_slots (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    reservasi_id INT NOT NULL,
+    lapangan_id INT NOT NULL,
+    tanggal DATE NOT NULL,
+    waktu_mulai TIME NOT NULL,
+    waktu_selesai TIME NOT NULL,
+    harga INT NOT NULL DEFAULT 0,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (reservasi_id) REFERENCES reservasi(id) ON DELETE CASCADE,
+    FOREIGN KEY (lapangan_id) REFERENCES lapangan(id) ON DELETE CASCADE,
+    UNIQUE KEY uniq_res_slot_time (reservasi_id, waktu_mulai),
+    INDEX idx_res_slot_lookup (lapangan_id, tanggal, waktu_mulai),
+    INDEX idx_res_slot_parent (reservasi_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ============================================================

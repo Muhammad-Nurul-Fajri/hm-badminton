@@ -54,10 +54,11 @@ try {
 
     $isHoliday = isDateHoliday($tanggal);
     $rawSlots = getJadwalTersedia($lapangan_id, $tanggal, $cabang_id, $durasi);
+    $specialPromo = getSpecialPromoRuleForDate($cabang_id, $tanggal, (int) ($_GET['promo_durasi'] ?? 4));
 
     // Strip internal customer names/IDs for public endpoint privacy
     $slots = array_map(function ($s) {
-        unset($s['booking_id'], $s['booking_user'], $s['booking_durasi'], $s['booking_waktu_mulai'], $s['block_id']);
+        unset($s['booking_id'], $s['booking_code'], $s['booking_user'], $s['booking_durasi'], $s['booking_waktu_mulai'], $s['block_id']);
         return $s;
     }, $rawSlots);
 
@@ -71,6 +72,7 @@ try {
         'hari_indo' => getHariIndo($tanggal),
         'is_holiday' => $isHoliday,
         'durasi' => $durasi,
+        'special_promo' => $specialPromo,
         'blocked' => $blocked,
         'blocked_reason' => $blockedReason,
         'slots' => $slots,
