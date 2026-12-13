@@ -154,7 +154,7 @@ if (isset($_GET['export']) && $_GET['export'] === 'csv') {
     header('Content-Disposition: attachment; filename=reservasi_export_' . date('Ymd_His') . '.csv');
     $out = fopen('php://output', 'w');
     fprintf($out, chr(0xEF) . chr(0xBB) . chr(0xBF));
-    fputcsv($out, ['ID', 'Pelanggan', 'No. Telepon', 'Lapangan', 'Tanggal', 'Jam Mulai', 'Jam Selesai', 'Durasi', 'Total Harga', 'Status', 'Status Bayar', 'Dibuat']);
+    fputcsv($out, ['Kode Reservasi', 'Pelanggan', 'No. Telepon', 'Lapangan', 'Tanggal', 'Jam Mulai', 'Jam Selesai', 'Durasi', 'Total Harga', 'Status', 'Status Bayar', 'Dibuat']);
     foreach ($data as $row) {
         fputcsv($out, array_values($row));
     }
@@ -164,6 +164,7 @@ if (isset($_GET['export']) && $_GET['export'] === 'csv') {
 
 $stats = getReservasiStatsByCabang($cabang_id);
 $paginasi = getReservasiByCabangPaginated($cabang_id, $status_filter, $tanggal_filter, $lapangan_filter, $page, 10, $sort_by, $sort_dir, $search_filter);
+$slotsMap = getReservasiSlotsMap(array_column($paginasi['data'], 'id'));
 
 $currentFilters = array_filter([
     'status' => $status_filter,
@@ -741,10 +742,10 @@ require_once __DIR__ . '/../includes/header.php';
 
                 <div class="res-filter-grid">
                     <div class="form-group">
-                        <label><i class="bi bi-search"></i> Cari ID / Pelanggan / HP</label>
+                        <label><i class="bi bi-search"></i> Cari Kode / Pelanggan / HP</label>
                         <div class="input-icon-wrap">
                             <i class="bi bi-search"></i>
-                            <input type="text" name="q" value="<?php echo htmlspecialchars($search_filter); ?>" placeholder="Contoh: #5, Ahmad, 0812...">
+                            <input type="text" name="q" value="<?php echo htmlspecialchars($search_filter); ?>" placeholder="Contoh: HM-0001, Ahmad, 0812...">
                         </div>
                     </div>
 

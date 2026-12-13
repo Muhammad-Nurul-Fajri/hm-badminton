@@ -2626,3 +2626,25 @@ body, input, select, textarea, button {
         padding-top: 8px !important;
     }
 }
+
+/* Synchronized Iconic Reservation Code Badge */
+.res-code-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 10px;
+    border-radius: 8px;
+    background: linear-gradient(135deg, #EFF6FF, #F8FAFC);
+    border: 1px solid #BFDBFE;
+    color: #1E40AF;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-weight: 700;
+    font-size: 0.8rem;
+    letter-spacing: 0.3px;
+    white-space: nowrap;
+}
+.res-code-badge i {
+    color: #E11D48;
+    font-size: 0.85rem;
+}
+
