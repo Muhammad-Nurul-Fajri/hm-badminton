@@ -95,17 +95,35 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         redirect('admin/reservasi.php?' . http_build_query($_GET));
     }
 
-    // 6. Manual booking (walk-in)
+    // 6. Manual booking (walk-in) with multi-slot schedule selection
     if (isset($_POST['manual_booking'])) {
         $nama = trim($_POST['nama_pelanggan'] ?? '');
         $telp = trim($_POST['no_telepon'] ?? '');
         $lap_id = (int) ($_POST['lapangan_id'] ?? 0);
         $tgl = $_POST['tanggal'] ?? '';
-        $waktu = $_POST['waktu_mulai'] ?? '';
-        $dur = (int) ($_POST['durasi'] ?? 0);
+        $dur = max(1, min(6, (int) ($_POST['durasi'] ?? 0)));
         $cat = trim($_POST['catatan'] ?? '');
         $initStatus = $_POST['initial_status'] ?? 'confirmed';
         $initPay = $_POST['initial_payment'] ?? 'paid';
+
+        $rawSlots = $_POST['waktu_slots'] ?? [];
+        if (!is_array($rawSlots) || empty($rawSlots)) {
+            if (!empty($_POST['waktu_mulai'])) {
+                $rawSlots = [$_POST['waktu_mulai']];
+            } else {
+                $rawSlots = [];
+            }
+        }
+
+        $cleanSlotsMap = [];
+        foreach ($rawSlots as $st) {
+            if (preg_match('/^([01]?\d|2[0-3]):00(?::00)?$/', trim((string) $st), $m)) {
+                $h = (int) $m[1];
+                $cleanSlotsMap[$h] = sprintf('%02d:00:00', $h);
+            }
+        }
+        ksort($cleanSlotsMap);
+        $selectedSlots = array_values($cleanSlotsMap);
 
         $rental_items = [];
         if (isset($_POST['rental_qty']) && is_array($_POST['rental_qty'])) {
@@ -120,15 +138,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         }
 
-        if ($nama && $telp && $lap_id && $tgl && $waktu && $dur) {
-            $result = createManualReservasi($_SESSION['user_id'], $cabang_id, $nama, $telp, $lap_id, $tgl, $waktu, $dur, $cat, $rental_items, $initStatus, $initPay);
+        if ($nama && $telp && $lap_id && $tgl && !empty($selectedSlots) && count($selectedSlots) === $dur) {
+            $result = createManualReservasi($_SESSION['user_id'], $cabang_id, $nama, $telp, $lap_id, $tgl, $selectedSlots, $dur, $cat, $rental_items, $initStatus, $initPay);
             if ($result) {
-                setFlash('Walk-in booking berhasil! ID: #' . $result . (!empty($rental_items) ? ' (Termasuk sewa peralatan)' : ''));
+                $kodeRes = formatReservasiCode($result);
+                setFlash('Walk-in booking berhasil! Kode: ' . $kodeRes . (!empty($rental_items) ? ' (Termasuk sewa peralatan)' : ''));
             } else {
-                setFlash('Slot waktu tidak tersedia, melewati jam 24:00, atau stok peralatan tidak mencukupi!', 'error');
+                setFlash('Slot waktu tidak tersedia, tidak aktif, atau stok peralatan tidak mencukupi!', 'error');
             }
+        } elseif ($dur > 0 && count($selectedSlots) !== $dur) {
+            setFlash('Jumlah slot jadwal yang dipilih (' . count($selectedSlots) . ') harus sama dengan Durasi Bermain (' . $dur . ' Jam)!', 'error');
         } else {
-            setFlash('Lengkapi semua field wajib!', 'error');
+            setFlash('Lengkapi semua field wajib dan pilih slot jadwal!', 'error');
         }
         redirect('admin/reservasi.php');
     }
@@ -621,6 +642,72 @@ require_once __DIR__ . '/../includes/header.php';
     .mini-slot-chip.selected { background: var(--primary, #E11D48); border-color: var(--primary, #E11D48); color: #fff; }
     .mini-slot-chip.booked { background: #FEE2E2; border-color: #FECACA; color: #991B1B; opacity: 0.6; cursor: not-allowed; }
     .mini-slot-chip.unavail { background: #E2E8F0; border-color: #CBD5E1; color: #64748B; opacity: 0.65; cursor: not-allowed; }
+
+    /* Multi-slot Checkbox Picker for Walk-in Booking Modal */
+    .wk-slots-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+        gap: 7px;
+        margin-top: 8px;
+        max-height: 205px;
+        overflow-y: auto;
+        padding: 10px;
+        background: #F8FAFC;
+        border: 1px solid #E2E8F0;
+        border-radius: 10px;
+    }
+    .wk-slot-check {
+        position: relative;
+        cursor: pointer;
+        margin: 0;
+        display: block;
+    }
+    .wk-slot-check input[type="checkbox"] {
+        position: absolute;
+        opacity: 0;
+        width: 0;
+        height: 0;
+    }
+    .wk-slot-inner {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        padding: 7px 6px;
+        border-radius: 8px;
+        border: 1.5px solid #86EFAC;
+        background: #DCFCE7;
+        color: #166534;
+        text-align: center;
+        font-size: 0.76rem;
+        line-height: 1.3;
+        transition: all 0.15s ease;
+        user-select: none;
+    }
+    .wk-slot-check.avail:hover .wk-slot-inner {
+        transform: translateY(-1px);
+        box-shadow: 0 2px 6px rgba(22, 101, 52, 0.14);
+    }
+    .wk-slot-check input[type="checkbox"]:checked + .wk-slot-inner {
+        background: var(--primary, #E11D48);
+        border-color: var(--primary, #E11D48);
+        color: #ffffff;
+        box-shadow: 0 3px 10px rgba(225, 29, 72, 0.25);
+    }
+    .wk-slot-check.booked { cursor: not-allowed; }
+    .wk-slot-check.booked .wk-slot-inner {
+        background: #FEE2E2;
+        border-color: #FECACA;
+        color: #991B1B;
+        opacity: 0.65;
+    }
+    .wk-slot-check.unavail { cursor: not-allowed; }
+    .wk-slot-check.unavail .wk-slot-inner {
+        background: #E2E8F0;
+        border-color: #CBD5E1;
+        color: #64748B;
+        opacity: 0.65;
+    }
 
     .receipt-box {
         border: 2px dashed #CBD5E1;
@@ -1245,7 +1332,7 @@ require_once __DIR__ . '/../includes/header.php';
 <div id="manualModal" class="modal-overlay" style="display:none;">
     <div class="modal-box modal-lg">
         <h3><i class="bi bi-plus-circle-fill text-success"></i> Walk-in Booking Baru</h3>
-        <form method="POST">
+        <form method="POST" id="manualBookingForm">
             <?php echo csrfInput(); ?>
             <div class="form-row">
                 <div class="form-group"><label>Nama Pelanggan</label><input type="text" name="nama_pelanggan" required placeholder="Contoh: Budi Santoso"></div>
@@ -1254,7 +1341,7 @@ require_once __DIR__ . '/../includes/header.php';
             <div class="form-row">
                 <div class="form-group">
                     <label>Lapangan</label>
-                    <select name="lapangan_id" id="wk_lapangan_id" required onchange="loadModalSlots('wk')">
+                    <select name="lapangan_id" id="wk_lapangan_id" required onchange="loadWalkinMultiSlots()">
                         <?php foreach ($lapangan as $l): ?>
                             <option value="<?php echo $l['id']; ?>"><?php echo htmlspecialchars($l['nama']); ?></option>
                         <?php endforeach; ?>
@@ -1262,32 +1349,28 @@ require_once __DIR__ . '/../includes/header.php';
                 </div>
                 <div class="form-group">
                     <label>Tanggal</label>
-                    <input type="date" name="tanggal" id="wk_tanggal" required value="<?php echo date('Y-m-d'); ?>" min="<?php echo date('Y-m-d'); ?>" onchange="loadModalSlots('wk')">
+                    <input type="date" name="tanggal" id="wk_tanggal" required value="<?php echo date('Y-m-d'); ?>" min="<?php echo date('Y-m-d'); ?>" onchange="loadWalkinMultiSlots()">
                 </div>
             </div>
-            <div class="form-row">
-                <div class="form-group">
-                    <label>Waktu Mulai</label>
-                    <select name="waktu_mulai" id="wk_waktu_mulai" required onchange="updateWalkinEstimate()">
-                        <?php for ($i = 0; $i <= 23; $i++): ?>
-                            <option value="<?php echo sprintf('%02d:00:00', $i); ?>"><?php echo sprintf('%02d:00', $i); ?></option>
-                        <?php endfor; ?>
-                    </select>
-                </div>
-                <div class="form-group">
-                    <label>Durasi</label>
-                    <select name="durasi" id="wk_durasi_jam" required onchange="loadModalSlots('wk')">
-                        <option value="1">1 Jam</option>
-                        <option value="2" selected>2 Jam</option>
-                        <option value="3">3 Jam</option>
-                        <option value="4">4 Jam</option>
-                    </select>
-                </div>
+            <div class="form-group">
+                <label>Durasi Bermain <span class="required">*</span></label>
+                <select name="durasi" id="wk_durasi_jam" required onchange="onWalkinDurationChange()">
+                    <option value="1">1 Jam (Pilih 1 Slot)</option>
+                    <option value="2" selected>2 Jam (Pilih 2 Slot)</option>
+                    <option value="3">3 Jam (Pilih 3 Slot)</option>
+                    <option value="4">4 Jam (Pilih 4 Slot)</option>
+                    <option value="5">5 Jam (Pilih 5 Slot)</option>
+                    <option value="6">6 Jam (Pilih 6 Slot)</option>
+                </select>
             </div>
 
             <div class="form-group">
-                <label><i class="bi bi-broadcast"></i> Slot Jadwal Tersedia (Klik slot hijau untuk memilih)</label>
-                <div id="wk_slots_preview" class="live-slots-preview"></div>
+                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+                    <label style="margin:0;"><i class="bi bi-broadcast"></i> Pilih Jadwal (Per Jam) — Pilih <strong id="wk_target_durasi">2</strong> slot (boleh jam berbeda)</label>
+                    <span id="wk_slot_counter" class="badge badge-pending" style="font-size:0.78rem;">Dipilih: 0 / 2 Jam</span>
+                </div>
+                <div id="wk_slot_notice" style="display:none; margin-top:8px; padding:8px 12px; border-radius:8px; background:#FEF3C7; border:1px solid #FDE68A; color:#92400E; font-size:0.82rem; font-weight:600;"></div>
+                <div id="wk_slots_preview" class="wk-slots-grid"></div>
             </div>
 
             <div class="form-row">
@@ -1331,8 +1414,11 @@ require_once __DIR__ . '/../includes/header.php';
                 </div>
             <?php endif; ?>
 
-            <div style="background:#F0FDF4; border:1px solid #BBF7D0; border-radius:10px; padding:10px 14px; margin-bottom:14px; display:flex; justify-content:space-between; align-items:center;">
-                <span style="font-size:0.88rem; color:#166534; font-weight:600;"><i class="bi bi-calculator"></i> Estimasi Total Tagihan:</span>
+            <div style="background:#F0FDF4; border:1px solid #BBF7D0; border-radius:10px; padding:10px 14px; margin-bottom:14px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+                <div>
+                    <span style="font-size:0.88rem; color:#166534; font-weight:600; display:block;"><i class="bi bi-calculator"></i> Estimasi Total Tagihan:</span>
+                    <small id="wk_selected_summary" style="color:#15803D; font-size:0.78rem;">Pilih slot jadwal</small>
+                </div>
                 <strong id="wk_total_estimate" style="font-size:1.1rem; color:#15803D;">Rp 0</strong>
             </div>
 
@@ -1348,7 +1434,7 @@ require_once __DIR__ . '/../includes/header.php';
 <script>
     const CABANG_ID = <?php echo (int) $cabang_id; ?>;
     const API_JADWAL_URL = '<?php echo BASE_URL; ?>api/api_jadwal.php';
-    let wkSlotPrices = {};
+    let wkPromoRule = null;
 
     function closeAllRowMenus() {
         document.querySelectorAll('.row-dropdown-menu.open').forEach(m => m.classList.remove('open'));
@@ -1492,7 +1578,128 @@ require_once __DIR__ . '/../includes/header.php';
 
     function openWalkinModal() {
         document.getElementById('manualModal').style.display = 'flex';
-        loadModalSlots('wk');
+        showWalkinNotice('');
+        loadWalkinMultiSlots();
+    }
+
+    function getWalkinTargetDurasi() {
+        return Math.max(1, parseInt(document.getElementById('wk_durasi_jam')?.value || '1', 10) || 1);
+    }
+
+    function showWalkinNotice(msg) {
+        const el = document.getElementById('wk_slot_notice');
+        if (!el) return;
+        if (!msg) {
+            el.style.display = 'none';
+            el.textContent = '';
+        } else {
+            el.style.display = 'block';
+            el.textContent = msg;
+        }
+    }
+
+    function onWalkinDurationChange() {
+        showWalkinNotice('');
+        loadWalkinMultiSlots();
+    }
+
+    function loadWalkinMultiSlots() {
+        const lapId = document.getElementById('wk_lapangan_id')?.value;
+        const tanggal = document.getElementById('wk_tanggal')?.value;
+        const targetDurasi = getWalkinTargetDurasi();
+        const boxEl = document.getElementById('wk_slots_preview');
+        if (!lapId || !tanggal || !boxEl) return;
+
+        const prevChecked = Array.from(boxEl.querySelectorAll('input[name="waktu_slots[]"]:checked')).map(c => c.value);
+        boxEl.innerHTML = '<span style="grid-column:1/-1; color:#64748B; font-size:0.8rem;">⏳ Memuat ketersediaan jadwal per jam dari database...</span>';
+
+        const params = new URLSearchParams({
+            cabang_id: CABANG_ID,
+            lapangan_id: lapId,
+            tanggal: tanggal,
+            durasi: 1,
+            promo_durasi: targetDurasi
+        });
+
+        fetch(API_JADWAL_URL + '?' + params.toString(), { cache: 'no-store' })
+            .then(r => r.json())
+            .then(data => {
+                if (data.status !== 'success') {
+                    boxEl.innerHTML = '<span style="grid-column:1/-1; color:#DC2626; font-size:0.8rem;">Gagal memuat jadwal.</span>';
+                    return;
+                }
+                wkPromoRule = data.special_promo || null;
+                const slots = data.slots || [];
+                if (slots.length === 0) {
+                    boxEl.innerHTML = '<span style="grid-column:1/-1; color:#64748B; font-size:0.8rem;">Belum ada slot jam aktif pada lapangan ini.</span>';
+                    updateWalkinEstimate();
+                    return;
+                }
+                let restored = 0;
+                let html = '';
+                slots.forEach(slot => {
+                    const canPick = !!slot.tersedia;
+                    let cls = canPick ? 'avail' : (slot.booked_status ? 'booked' : 'unavail');
+                    let checkedAttr = '';
+                    if (canPick && prevChecked.includes(slot.waktu_mulai) && restored < targetDurasi) {
+                        checkedAttr = 'checked';
+                        restored++;
+                    }
+                    const disabledAttr = canPick ? '' : 'disabled';
+                    const subTxt = canPick ? ('Rp ' + Number(slot.harga || 0).toLocaleString('id-ID')) : slot.reason;
+                    html += `<label class="wk-slot-check ${cls}" title="${slot.reason}">
+                        <input type="checkbox" name="waktu_slots[]" value="${slot.waktu_mulai}" data-harga="${slot.harga}" ${disabledAttr} ${checkedAttr} onchange="handleWalkinSlotChange(this)">
+                        <span class="wk-slot-inner">
+                            <strong>${slot.jam} - ${slot.jam_selesai}</strong>
+                            <small>${subTxt}</small>
+                        </span>
+                    </label>`;
+                });
+                boxEl.innerHTML = html;
+                updateWalkinEstimate();
+            })
+            .catch(() => {
+                boxEl.innerHTML = '<span style="grid-column:1/-1; color:#DC2626; font-size:0.8rem;">Gangguan jaringan saat memuat slot.</span>';
+            });
+    }
+
+    function handleWalkinSlotChange(cb) {
+        const targetDurasi = getWalkinTargetDurasi();
+        const checked = Array.from(document.querySelectorAll('#wk_slots_preview input[name="waktu_slots[]"]:checked'));
+        if (cb.checked) {
+            if (targetDurasi === 1) {
+                checked.forEach(other => {
+                    if (other !== cb) other.checked = false;
+                });
+                showWalkinNotice('');
+            } else if (checked.length > targetDurasi) {
+                cb.checked = false;
+                showWalkinNotice('⚠️ Maksimal ' + targetDurasi + ' slot sesuai Durasi Bermain. Hapus salah satu pilihan atau tambah durasi.');
+            } else {
+                showWalkinNotice('');
+            }
+        } else {
+            showWalkinNotice('');
+        }
+        updateWalkinEstimate();
+    }
+
+    function formatWalkinRangesSummary(checked) {
+        if (!checked.length) return '';
+        const sorted = Array.from(checked).sort((a, b) => a.value.localeCompare(b.value));
+        const blocks = [];
+        let curStart = null;
+        let curEnd = null;
+        sorted.forEach(inp => {
+            const h = parseInt(inp.value.substring(0, 2), 10);
+            const st = String(h).padStart(2, '0') + ':00';
+            const en = String(h + 1).padStart(2, '0') + ':00';
+            if (curStart === null) { curStart = st; curEnd = en; }
+            else if (curEnd === st) { curEnd = en; }
+            else { blocks.push(curStart + ' - ' + curEnd); curStart = st; curEnd = en; }
+        });
+        if (curStart !== null) blocks.push(curStart + ' - ' + curEnd);
+        return blocks.join(', ');
     }
 
     function loadModalSlots(prefix) {
@@ -1512,10 +1719,8 @@ require_once __DIR__ . '/../includes/header.php';
                     boxEl.innerHTML = '<span style="grid-column:1/-1; color:#DC2626; font-size:0.8rem;">Gagal memuat jadwal.</span>';
                     return;
                 }
-                if (prefix === 'wk') wkSlotPrices = {};
                 let html = '';
                 (data.slots || []).forEach(slot => {
-                    if (prefix === 'wk') wkSlotPrices[slot.waktu_mulai] = slot.harga;
                     const isSelected = selectEl.value === slot.waktu_mulai;
                     let cls = slot.can_start ? 'avail' : (slot.booked_status ? 'booked' : 'unavail');
                     if (isSelected && slot.can_start) cls = 'selected';
@@ -1524,7 +1729,6 @@ require_once __DIR__ . '/../includes/header.php';
                     html += `<div class="mini-slot-chip ${cls}" ${clickAttr} title="${slot.start_reason}">${rangeTxt}<br><small style="font-weight:500;font-size:0.65rem;">${slot.can_start ? 'Tersedia' : slot.start_reason}</small></div>`;
                 });
                 boxEl.innerHTML = html;
-                if (prefix === 'wk') updateWalkinEstimate();
             })
             .catch(() => {
                 boxEl.innerHTML = '<span style="grid-column:1/-1; color:#DC2626; font-size:0.8rem;">Gangguan jaringan saat memuat slot.</span>';
@@ -1534,19 +1738,62 @@ require_once __DIR__ . '/../includes/header.php';
     function pickModalSlot(prefix, timeVal) {
         document.getElementById(prefix + '_waktu_mulai').value = timeVal;
         loadModalSlots(prefix);
-        if (prefix === 'wk') updateWalkinEstimate();
     }
 
     function updateWalkinEstimate() {
-        const timeVal = document.getElementById('wk_waktu_mulai')?.value;
-        const courtFee = wkSlotPrices[timeVal] || 0;
+        const targetDurasi = getWalkinTargetDurasi();
+        const checked = document.querySelectorAll('#wk_slots_preview input[name="waktu_slots[]"]:checked');
+        const targetEl = document.getElementById('wk_target_durasi');
+        if (targetEl) targetEl.textContent = targetDurasi;
+
+        const counterEl = document.getElementById('wk_slot_counter');
+        if (counterEl) {
+            if (checked.length === targetDurasi) {
+                counterEl.className = 'badge badge-confirmed';
+                counterEl.textContent = '✅ Dipilih: ' + checked.length + ' / ' + targetDurasi + ' Jam Siap';
+            } else {
+                counterEl.className = 'badge badge-pending';
+                counterEl.textContent = 'Dipilih: ' + checked.length + ' / ' + targetDurasi + ' Jam';
+            }
+        }
+
+        let courtFee = 0;
+        let promoApplied = false;
+        checked.forEach(inp => {
+            courtFee += parseInt(inp.getAttribute('data-harga') || '0', 10);
+        });
+        if (wkPromoRule && checked.length === parseInt(wkPromoRule.special_durasi || '0', 10)) {
+            const pStart = wkPromoRule.jam_mulai;
+            const pEnd = wkPromoRule.jam_selesai;
+            if (Array.from(checked).every(inp => inp.value >= pStart && inp.value < pEnd) && parseInt(wkPromoRule.special_price || '0', 10) > 0) {
+                courtFee = parseInt(wkPromoRule.special_price, 10);
+                promoApplied = true;
+            }
+        }
+
         let eqFee = 0;
         document.querySelectorAll('.wk-equip-qty').forEach(inp => {
             eqFee += (parseInt(inp.value || '0', 10) * parseInt(inp.getAttribute('data-price') || '0', 10));
         });
+
+        const sumText = formatWalkinRangesSummary(checked);
+        const sumEl = document.getElementById('wk_selected_summary');
+        if (sumEl) {
+            sumEl.textContent = sumText ? (sumText + ' · ' + checked.length + '/' + targetDurasi + ' Jam' + (promoApplied ? ' (⭐ Special Promo)' : '')) : ('Pilih ' + targetDurasi + ' slot jadwal');
+        }
+
         const estEl = document.getElementById('wk_total_estimate');
         if (estEl) estEl.textContent = 'Rp ' + Number(courtFee + eqFee).toLocaleString('id-ID');
     }
+
+    document.getElementById('manualBookingForm')?.addEventListener('submit', function(e) {
+        const targetDurasi = getWalkinTargetDurasi();
+        const checkedCount = document.querySelectorAll('#wk_slots_preview input[name="waktu_slots[]"]:checked').length;
+        if (checkedCount !== targetDurasi) {
+            e.preventDefault();
+            showWalkinNotice('⚠️ Pilih tepat ' + targetDurasi + ' slot jadwal sesuai Durasi Bermain (saat ini baru dipilih ' + checkedCount + ' slot).');
+        }
+    });
 
     function showCancelModal(id, nama) {
         document.getElementById('cancel_id').value = id;

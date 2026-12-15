@@ -165,25 +165,52 @@ document.addEventListener('DOMContentLoaded', function () {
     }
 
     // ============================================
-    // LIVE BOOKING — Fetch from API
+    // LIVE BOOKING — Fetch from API (Indonesian & Live Sync)
     // ============================================
     const bookingContainer = document.getElementById('live-booking-list');
+    const syncStatusEl = document.getElementById('live-sync-status');
+    const filterButtons = document.querySelectorAll('.live-filter-btn');
+    let activeCabangFilter = 0;
+
+    filterButtons.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            activeCabangFilter = parseInt(btn.getAttribute('data-cabang') || '0', 10) || 0;
+            filterButtons.forEach(function (b) {
+                const isActive = b === btn;
+                b.classList.toggle('active', isActive);
+                b.style.background = isActive ? 'var(--primary)' : '#fff';
+                b.style.color = isActive ? '#fff' : 'var(--text-primary)';
+            });
+            fetchLiveBookings();
+        });
+    });
+
     if (bookingContainer) {
         fetchLiveBookings();
+        setInterval(fetchLiveBookings, 15000);
     }
 
     function fetchLiveBookings() {
         const baseUrl = document.querySelector('meta[name="base-url"]');
-        const apiUrl = baseUrl ? baseUrl.content + 'api/api_bookings.php' : 'api/api_bookings.php';
+        let apiUrl = baseUrl ? baseUrl.content + 'api/api_bookings.php' : 'api/api_bookings.php';
+        if (activeCabangFilter > 0) {
+            apiUrl += '?cabang_id=' + encodeURIComponent(activeCabangFilter);
+        }
 
-        fetch(apiUrl)
+        fetch(apiUrl, { cache: 'no-store' })
             .then(function (response) { return response.json(); })
             .then(function (data) {
                 renderBookings(data);
+                if (syncStatusEl && data.server_time) {
+                    syncStatusEl.textContent = '✅ Live DB · Diperbarui ' + data.server_time;
+                }
             })
             .catch(function (error) {
-                console.error('Error fetching bookings:', error);
+                console.error('Gagal memuat jadwal langsung:', error);
                 bookingContainer.innerHTML = renderEmptyState();
+                if (syncStatusEl) {
+                    syncStatusEl.textContent = '⚠️ Gangguan sinkronisasi jadwal';
+                }
             });
     }
 
@@ -197,15 +224,17 @@ document.addEventListener('DOMContentLoaded', function () {
         data.bookings.forEach(function (booking) {
             var statusClass = getStatusClass(booking.status);
             var statusLabel = getStatusLabel(booking.status);
+            var timeDisplay = booking.waktu_summary || (booking.waktu_mulai + ' - ' + booking.waktu_selesai);
+            var kodeDisplay = booking.kode_reservasi || ('HM-' + String(booking.id).padStart(4, '0'));
 
             html += '<div class="booking-card animate-on-scroll animate-fade-up is-visible">' +
                 '<div class="booking-time">' +
-                    '<span class="time">' + booking.waktu_mulai + ' - ' + booking.waktu_selesai + '</span>' +
+                    '<span class="time">' + escapeHtml(timeDisplay) + ' WIB</span>' +
                     '<span class="duration">' + booking.durasi_jam + ' jam</span>' +
                 '</div>' +
                 '<div class="booking-info">' +
-                    '<h4>' + escapeHtml(booking.lapangan_nama) + ' &mdash; ' + escapeHtml(booking.cabang_nama) + '</h4>' +
-                    '<p><i class="bi bi-person-fill"></i> ' + escapeHtml(booking.user_nama) + ' &nbsp;·&nbsp; <i class="bi bi-calendar3"></i> ' + booking.tanggal_formatted + '</p>' +
+                    '<h4><span style="display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:6px;background:#EFF6FF;color:#1E40AF;font-size:0.78rem;margin-right:6px;font-family:monospace;"><i class="bi bi-ticket-perforated-fill" style="color:#E11D48;"></i> ' + escapeHtml(kodeDisplay) + '</span>' + escapeHtml(booking.lapangan_nama) + ' &mdash; ' + escapeHtml(booking.cabang_nama) + '</h4>' +
+                    '<p><i class="bi bi-person-fill"></i> ' + escapeHtml(booking.user_nama) + ' &nbsp;·&nbsp; <i class="bi bi-calendar3"></i> ' + escapeHtml(booking.tanggal_formatted) + '</p>' +
                 '</div>' +
                 '<div class="booking-status">' +
                     '<span class="status-badge ' + statusClass + '">' +
@@ -221,8 +250,8 @@ document.addEventListener('DOMContentLoaded', function () {
     function renderEmptyState() {
         return '<div class="booking-empty">' +
             '<div class="booking-empty-icon"><i class="bi bi-calendar-x"></i></div>' +
-            '<h3>No Bookings Today</h3>' +
-            '<p>There are no active bookings for today. Book your court now!</p>' +
+            '<h3>Belum Ada Jadwal Aktif</h3>' +
+            '<p>Saat ini belum ada pemesanan lapangan yang aktif hari ini maupun mendatang. Pesan lapangan Anda sekarang!</p>' +
         '</div>';
     }
 
@@ -238,10 +267,10 @@ document.addEventListener('DOMContentLoaded', function () {
 
     function getStatusLabel(status) {
         switch (status) {
-            case 'confirmed': return 'Booked';
-            case 'pending': return 'Pending';
-            case 'cancelled': return 'Expired';
-            case 'completed': return 'Completed';
+            case 'confirmed': return 'Dikonfirmasi';
+            case 'pending': return 'Menunggu Bayar';
+            case 'cancelled': return 'Dibatalkan';
+            case 'completed': return 'Selesai';
             default: return status;
         }
     }

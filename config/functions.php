@@ -1880,36 +1880,94 @@ function computeEndTime($waktu_mulai, $durasi)
     return ($endHour === 24) ? '24:00:00' : sprintf('%02d:00:00', $endHour);
 }
 
-function createManualReservasi($admin_id, $cabang_id, $nama_pelanggan, $no_telepon, $lapangan_id, $tanggal, $waktu_mulai, $durasi, $catatan = '', $rental_items = [], $initialStatus = 'confirmed', $initialPayment = 'paid')
+function createManualReservasi($admin_id, $cabang_id, $nama_pelanggan, $no_telepon, $lapangan_id, $tanggal, $waktu_mulai_or_slots, $durasi = 1, $catatan = '', $rental_items = [], $initialStatus = 'confirmed', $initialPayment = 'paid')
 {
     $db = getDB();
 
     if (!in_array($initialStatus, ['pending', 'confirmed'])) $initialStatus = 'confirmed';
     if (!in_array($initialPayment, ['unpaid', 'dp_paid', 'paid'])) $initialPayment = 'paid';
 
-    $waktu_selesai = computeEndTime($waktu_mulai, $durasi);
-    if (!$waktu_selesai) {
+    // Support both multi-slot array (e.g. ['09:00:00', '15:00:00']) and legacy single start time string
+    $slotTimes = [];
+    if (is_array($waktu_mulai_or_slots)) {
+        $cleanHours = [];
+        foreach ($waktu_mulai_or_slots as $t) {
+            if (preg_match('/^([01]?\d|2[0-3]):00(?::00)?$/', trim((string) $t), $m)) {
+                $h = (int) $m[1];
+                $cleanHours[$h] = sprintf('%02d:00:00', $h);
+            }
+        }
+        ksort($cleanHours);
+        if (empty($cleanHours)) {
+            return false;
+        }
+        $slotTimes = array_values($cleanHours);
+        $durasi = count($slotTimes);
+        $firstHour = min(array_keys($cleanHours));
+        $lastHour = max(array_keys($cleanHours));
+        $waktu_mulai = sprintf('%02d:00:00', $firstHour);
+        $waktu_selesai = ($lastHour + 1 === 24) ? '24:00:00' : sprintf('%02d:00:00', $lastHour + 1);
+    } else {
+        $waktu_mulai = (string) $waktu_mulai_or_slots;
+        $durasi = max(1, (int) $durasi);
+        $waktu_selesai = computeEndTime($waktu_mulai, $durasi);
+        if (!$waktu_selesai) {
+            return false;
+        }
+        $startH = (int) substr($waktu_mulai, 0, 2);
+        for ($h = 0; $h < $durasi; $h++) {
+            $slotTimes[] = sprintf('%02d:00:00', $startH + $h);
+        }
+    }
+
+    // Verify court belongs to branch
+    $stmtLap = $db->prepare("SELECT id, status FROM lapangan WHERE id = ? AND cabang_id = ?");
+    $stmtLap->execute([(int) $lapangan_id, (int) $cabang_id]);
+    $lapRow = $stmtLap->fetch();
+    if (!$lapRow || $lapRow['status'] !== 'tersedia') {
         return false;
     }
-    $total = getHarga($cabang_id, $tanggal, $waktu_mulai, $durasi);
 
-    // Check availability against reservasi_slots, legacy reservations, and admin-blocked slots
+    if (isDateBlocked($cabang_id, $tanggal)) {
+        return false;
+    }
+
+    // Verify all requested hours are active in jadwal_slots and have no booking/block conflict
+    $configuredSlots = getHourlySlotsByCourt($lapangan_id, $cabang_id);
+    if (empty($configuredSlots)) {
+        return false;
+    }
+    $activeHours = [];
+    foreach ($configuredSlots as $cs) {
+        $activeHours[(int) substr($cs['jam_mulai'], 0, 2)] = true;
+    }
+
     $stmtNew = $db->prepare("SELECT COUNT(*) FROM reservasi_slots rs
         JOIN reservasi r ON rs.reservasi_id = r.id
         WHERE rs.lapangan_id = ? AND rs.tanggal = ? AND r.status != 'cancelled' AND (rs.waktu_mulai < ? AND rs.waktu_selesai > ?)");
-    $stmtNew->execute([$lapangan_id, $tanggal, $waktu_selesai, $waktu_mulai]);
-    if ($stmtNew->fetchColumn() > 0)
-        return false;
+    $stmtLegacy = $db->prepare("SELECT COUNT(*) FROM reservasi
+        WHERE lapangan_id = ? AND tanggal = ? AND status != 'cancelled'
+          AND NOT EXISTS (SELECT 1 FROM reservasi_slots rs2 WHERE rs2.reservasi_id = id)
+          AND (waktu_mulai < ? AND waktu_selesai > ?)");
+    $stmtBlk = $db->prepare("SELECT COUNT(*) FROM blocked_slots
+        WHERE lapangan_id = ? AND tanggal = ? AND (waktu_mulai < ? AND waktu_selesai > ?)");
 
-    $stmt = $db->prepare("SELECT COUNT(*) FROM reservasi WHERE lapangan_id = ? AND tanggal = ? AND status != 'cancelled' AND NOT EXISTS (SELECT 1 FROM reservasi_slots rs2 WHERE rs2.reservasi_id = id) AND (waktu_mulai < ? AND waktu_selesai > ?)");
-    $stmt->execute([$lapangan_id, $tanggal, $waktu_selesai, $waktu_mulai]);
-    if ($stmt->fetchColumn() > 0)
-        return false;
+    foreach ($slotTimes as $jm) {
+        $h = (int) substr($jm, 0, 2);
+        if (!isset($activeHours[$h])) {
+            return false;
+        }
+        $js = ($h + 1 === 24) ? '24:00:00' : sprintf('%02d:00:00', $h + 1);
+        $stmtNew->execute([$lapangan_id, $tanggal, $js, $jm]);
+        if ((int) $stmtNew->fetchColumn() > 0) return false;
+        $stmtLegacy->execute([$lapangan_id, $tanggal, $js, $jm]);
+        if ((int) $stmtLegacy->fetchColumn() > 0) return false;
+        $stmtBlk->execute([$lapangan_id, $tanggal, $js, $jm]);
+        if ((int) $stmtBlk->fetchColumn() > 0) return false;
+    }
 
-    $stmtBlk = $db->prepare("SELECT COUNT(*) FROM blocked_slots WHERE lapangan_id = ? AND tanggal = ? AND (waktu_mulai < ? AND waktu_selesai > ?)");
-    $stmtBlk->execute([$lapangan_id, $tanggal, $waktu_selesai, $waktu_mulai]);
-    if ($stmtBlk->fetchColumn() > 0)
-        return false;
+    $pricing = calculateMultiSlotPrice($cabang_id, $tanggal, $slotTimes);
+    $total = (int) $pricing['total'];
 
     // Validate equipment stock upfront
     if (!empty($rental_items)) {
@@ -1938,18 +1996,13 @@ function createManualReservasi($admin_id, $cabang_id, $nama_pelanggan, $no_telep
 
     $paidAmount = ($initialPayment === 'paid') ? $total : 0;
     $stmt = $db->prepare("INSERT INTO reservasi (user_id, lapangan_id, tanggal, waktu_mulai, waktu_selesai, durasi_jam, total_harga, total_dibayar, catatan, status, payment_status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
-    $stmt->execute([$user_id, $lapangan_id, $tanggal, $waktu_mulai, $waktu_selesai, $durasi, $total, $paidAmount, $catatan ? $catatan : 'Walk-in booking by admin', $initialStatus, $initialPayment]);
+    $stmt->execute([$user_id, $lapangan_id, $tanggal, $waktu_mulai, $waktu_selesai, $durasi, $total, $paidAmount, $catatan ? $catatan : 'Walk-in booking oleh admin', $initialStatus, $initialPayment]);
     $reservasi_id = (int) $db->lastInsertId();
 
     if ($reservasi_id) {
         $kode = formatReservasiCode($reservasi_id);
         $db->prepare("UPDATE reservasi SET kode_reservasi = ? WHERE id = ?")->execute([$kode, $reservasi_id]);
-        $startH = (int) substr($waktu_mulai, 0, 2);
-        $slotTimes = [];
-        for ($h = 0; $h < max(1, (int) $durasi); $h++) {
-            $slotTimes[] = sprintf('%02d:00:00', $startH + $h);
-        }
-        insertHourlySlotsForReservasi($db, $reservasi_id, $cabang_id, $lapangan_id, $tanggal, $slotTimes);
+        insertHourlySlotsForReservasi($db, $reservasi_id, $cabang_id, $lapangan_id, $tanggal, $slotTimes, $pricing['per_slot']);
     }
 
     if ($reservasi_id && !empty($rental_items)) {

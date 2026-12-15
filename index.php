@@ -28,9 +28,9 @@ if (isLoggedIn()) {
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="description"
-        content="Book your badminton court quickly, easily, and anytime with HM Badminton Court Rental Management System.">
+        content="Pesan lapangan badminton dengan cepat, mudah, dan kapan saja melalui Sistem Manajemen Penyewaan Lapangan HM Badminton Court.">
     <meta name="base-url" content="<?php echo BASE_URL; ?>">
-    <title>HM Badminton Court — Modern Court Rental System</title>
+    <title>HM Badminton Court — Sistem Penyewaan Lapangan Modern</title>
 
     <!-- Design System & Landing Styles -->
     <link rel="stylesheet" href="<?php echo BASE_URL; ?>assets/css/design-system.css">
@@ -79,16 +79,16 @@ if (isLoggedIn()) {
         <!-- Background Carousel -->
         <div class="hero-carousel">
             <div class="hero-slide active">
-                <img src="<?php echo BASE_URL; ?>assets/images/hero-court.png" alt="Badminton Court">
+                <img src="<?php echo BASE_URL; ?>assets/images/hero-court.png" alt="Lapangan Badminton">
             </div>
             <div class="hero-slide">
-                <img src="<?php echo BASE_URL; ?>assets/images/hero-play.png" alt="Interior View">
+                <img src="<?php echo BASE_URL; ?>assets/images/hero-play.png" alt="Tampilan Interior Arena">
             </div>
             <div class="hero-slide">
-                <img src="<?php echo BASE_URL; ?>assets/images/hero-tournament.png" alt="Tournament Activities">
+                <img src="<?php echo BASE_URL; ?>assets/images/hero-tournament.png" alt="Aktivitas Turnamen">
             </div>
             <div class="hero-slide">
-                <img src="<?php echo BASE_URL; ?>assets/images/hero-facility.png" alt="Customer Activities">
+                <img src="<?php echo BASE_URL; ?>assets/images/hero-facility.png" alt="Aktivitas Pelanggan">
             </div>
         </div>
 
@@ -98,11 +98,11 @@ if (isLoggedIn()) {
         <!-- Hero Centered Content -->
         <div class="hero-content">
             <div class="hero-badge">
-                <i class="bi bi-star-fill"></i> Best Badminton Court Management System
+                <i class="bi bi-star-fill"></i> Sistem Manajemen Lapangan Badminton Terbaik
             </div>
-            <h1 class="hero-title">HM Badminton Court<br><span>Rental Management System</span></h1>
-            <p class="hero-subtitle">Book your badminton court quickly, easily, and anytime. Experience premium
-                flooring, excellent lighting, and a user-friendly scheduling platform built for badminton enthusiasts.
+            <h1 class="hero-title">HM Badminton Court<br><span>Sistem Penyewaan Lapangan</span></h1>
+            <p class="hero-subtitle">Pesan lapangan badminton Anda dengan cepat, mudah, dan kapan saja. Rasakan
+                kenyamanan karpet lapangan standar turnamen, pencahayaan terbaik, serta jadwal yang selalu tersinkronisasi secara langsung.
             </p>
             <a href="<?php echo BASE_URL; ?>auth/login.php" class="hero-cta">
                 Pesan Sekarang <i class="bi bi-arrow-right-short" style="font-size: 1.3rem;"></i>
@@ -185,10 +185,21 @@ if (isLoggedIn()) {
     <section id="live-booking" class="landing-section bg-light">
         <div class="landing-container">
             <div class="section-header animate-on-scroll animate-fade-up">
-                <span class="section-label"><i class="bi bi-activity"></i> Realtime Status</span>
-                <h2 class="section-title">Live Booking Schedule</h2>
-                <p class="section-subtitle">See active bookings for today. If you want to make a reservation, click Book
-                    Now to sign in or create an account.</p>
+                <span class="section-label"><i class="bi bi-activity"></i> Status Langsung</span>
+                <h2 class="section-title">Jadwal Langsung (Live Schedule)</h2>
+                <p class="section-subtitle">Pantau jadwal pemesanan aktif hari ini dan mendatang secara langsung dari database. Klik Pesan Sekarang untuk masuk atau membuat akun pelanggan.</p>
+            </div>
+
+            <div class="booking-filter-bar" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:20px;">
+                <div class="cabang-filter-pills" id="cabangFilterPills" style="display:flex; gap:8px; flex-wrap:wrap;">
+                    <button type="button" class="live-filter-btn active" data-cabang="0" style="padding:8px 16px; border-radius:999px; border:1px solid var(--border); background:var(--primary); color:#fff; font-weight:600; cursor:pointer; font-size:0.86rem;">Semua Cabang</button>
+                    <?php foreach (getCabang() as $cab): ?>
+                        <button type="button" class="live-filter-btn" data-cabang="<?php echo (int) $cab['id']; ?>" style="padding:8px 16px; border-radius:999px; border:1px solid var(--border); background:#fff; color:var(--text-primary); font-weight:600; cursor:pointer; font-size:0.86rem;">
+                            <?php echo htmlspecialchars($cab['nama']); ?>
+                        </button>
+                    <?php endforeach; ?>
+                </div>
+                <span id="live-sync-status" style="font-size:0.82rem; color:var(--text-secondary);">🔄 Tersinkronisasi dengan database</span>
             </div>
 
             <div class="booking-list-container">
@@ -199,7 +210,7 @@ if (isLoggedIn()) {
                         <div
                             style="width: 40px; height: 40px; border: 4px solid var(--border); border-top-color: var(--primary); border-radius: 50%; animation: spin 1s linear infinite; margin: 0 auto 16px;">
                         </div>
-                        <p>Loading schedule...</p>
+                        <p>Memuat jadwal terbaru...</p>
                     </div>
                 </div>
             </div>
@@ -224,8 +235,7 @@ if (isLoggedIn()) {
                     </svg>
                     <span>HM BADMINTON</span>
                 </div>
-                <p>HM Badminton Court offers high-quality indoor court venues in Medan with seamless online reservation,
-                    professional customer support, and elite play facilities.</p>
+                <p>HM Badminton Court menyediakan arena lapangan bulutangkis indoor berkualitas tinggi di Medan dengan sistem reservasi online yang praktis, layanan pelanggan responsif, dan fasilitas bermain berstandar unggul.</p>
                 <div class="footer-social">
                     <a href="https://facebook.com" target="_blank" aria-label="Facebook"><i
                             class="bi bi-facebook"></i></a>
@@ -237,30 +247,29 @@ if (isLoggedIn()) {
             </div>
 
             <div class="footer-column">
-                <h4>Quick Links</h4>
+                <h4>Tautan Cepat</h4>
                 <ul class="footer-links">
-                    <li><a href="#home"><i class="bi bi-chevron-right"></i> Home</a></li>
-                    <li><a href="#about"><i class="bi bi-chevron-right"></i> About Us</a></li>
-                    <li><a href="#live-booking"><i class="bi bi-chevron-right"></i> Live Booking</a></li>
-                    <li><a href="<?php echo BASE_URL; ?>auth/login.php"><i class="bi bi-chevron-right"></i> Login
-                            System</a></li>
+                    <li><a href="#home"><i class="bi bi-chevron-right"></i> Beranda</a></li>
+                    <li><a href="#live-booking"><i class="bi bi-chevron-right"></i> Jadwal Langsung</a></li>
+                    <li><a href="<?php echo BASE_URL; ?>auth/login.php"><i class="bi bi-chevron-right"></i> Masuk Sistem</a></li>
+                    <li><a href="<?php echo BASE_URL; ?>auth/register.php"><i class="bi bi-chevron-right"></i> Daftar Akun</a></li>
                 </ul>
             </div>
 
             <div class="footer-column">
-                <h4>Our Locations</h4>
+                <h4>Lokasi Kami</h4>
                 <div class="footer-contact-item">
                     <i class="bi bi-geo-alt-fill"></i>
-                    <span><strong>HM Court 1</strong><br>Jl. Brigjend Katamso, Medan</span>
+                    <span><strong>HM1 Badminton Court</strong><br>Jl. Brigjend Katamso, Medan</span>
                 </div>
                 <div class="footer-contact-item" style="margin-top: var(--space-4);">
                     <i class="bi bi-geo-alt-fill"></i>
-                    <span><strong>HM Court 2</strong><br>Jl. Garu 3, Medan</span>
+                    <span><strong>HM2 Badminton Court</strong><br>Jl. Garu 3, Medan</span>
                 </div>
             </div>
 
             <div class="footer-column">
-                <h4>Contact Us</h4>
+                <h4>Hubungi Kami</h4>
                 <div class="footer-contact-item">
                     <i class="bi bi-telephone-fill"></i>
                     <span>+62 812-3456-7890</span>
@@ -271,16 +280,16 @@ if (isLoggedIn()) {
                 </div>
                 <div class="footer-contact-item">
                     <i class="bi bi-clock-fill"></i>
-                    <span>Mon - Sun: 08:00 AM - 12:00 AM</span>
+                    <span>Senin - Minggu: 08:00 - 24:00 WIB</span>
                 </div>
             </div>
         </div>
 
         <div class="footer-bottom">
             <div class="footer-bottom-inner">
-                <p>&copy; <?php echo date('Y'); ?> HM Badminton Court Rental. All Rights Reserved.</p>
-                <p>Designed with <i class="bi bi-heart-fill text-primary" style="font-size: 0.8rem"></i> for Badminton
-                    Lovers</p>
+                <p>&copy; <?php echo date('Y'); ?> Penyewaan Lapangan HM Badminton Court. Hak Cipta Dilindungi.</p>
+                <p>Dirancang dengan <i class="bi bi-heart-fill text-primary" style="font-size: 0.8rem"></i> untuk Pecinta
+                    Bulutangkis</p>
             </div>
         </div>
     </footer>
