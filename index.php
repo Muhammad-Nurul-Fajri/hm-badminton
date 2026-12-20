@@ -102,7 +102,8 @@ if (isLoggedIn()) {
             </div>
             <h1 class="hero-title">HM Badminton Court<br><span>Sistem Penyewaan Lapangan</span></h1>
             <p class="hero-subtitle">Pesan lapangan badminton Anda dengan cepat, mudah, dan kapan saja. Rasakan
-                kenyamanan karpet lapangan standar turnamen, pencahayaan terbaik, serta jadwal yang selalu tersinkronisasi secara langsung.
+                kenyamanan karpet lapangan standar turnamen, pencahayaan terbaik, serta jadwal yang selalu
+                tersinkronisasi secara langsung.
             </p>
             <a href="<?php echo BASE_URL; ?>auth/login.php" class="hero-cta">
                 Pesan Sekarang <i class="bi bi-arrow-right-short" style="font-size: 1.3rem;"></i>
@@ -194,11 +195,13 @@ if (isLoggedIn()) {
             <div class="live-schedule-shell">
                 <div class="live-shell-header">
                     <div class="live-segment-group" id="cabangFilterPills" role="tablist" aria-label="Filter Cabang">
-                        <button type="button" class="live-seg-btn active" data-cabang="0" role="tab" aria-selected="true">
+                        <button type="button" class="live-seg-btn active" data-cabang="0" role="tab"
+                            aria-selected="true">
                             Semua Cabang
                         </button>
                         <?php foreach ($cabangListPublic as $cab): ?>
-                            <button type="button" class="live-seg-btn" data-cabang="<?php echo (int) $cab['id']; ?>" role="tab" aria-selected="false">
+                            <button type="button" class="live-seg-btn" data-cabang="<?php echo (int) $cab['id']; ?>"
+                                role="tab" aria-selected="false">
                                 <i class="bi bi-geo-alt-fill"></i> <?php echo htmlspecialchars($cab['nama']); ?>
                             </button>
                         <?php endforeach; ?>
@@ -208,43 +211,56 @@ if (isLoggedIn()) {
                     </div>
                 </div>
 
-                <!-- Compact Modern Branch Location Strip -->
+                <!-- Modern Bento Branch Location Cards -->
                 <div class="live-locations-grid" id="liveBranchLocations">
                     <?php foreach ($cabangListPublic as $cab): ?>
                         <?php $mapsQuery = urlencode($cab['nama'] . ' ' . $cab['alamat']); ?>
-                        <div class="live-loc-item" data-cabang-loc="<?php echo (int) $cab['id']; ?>" onclick="selectLiveBranch(<?php echo (int) $cab['id']; ?>)">
-                            <div class="live-loc-pin">
-                                <i class="bi bi-geo-alt-fill"></i>
-                            </div>
-                            <div class="live-loc-info">
-                                <div class="live-loc-top">
-                                    <strong><?php echo htmlspecialchars($cab['nama']); ?></strong>
-                                    <span class="live-loc-courts"><?php echo (int) $cab['jumlah_lapangan']; ?> Lapangan</span>
+                                <div class="live-venue-card" data-cabang-loc="<?php echo (int) $cab['id']; ?>"
+                                    onclick="selectLiveBranch(<?php echo (int) $cab['id']; ?>)">
+                                    <div class="lvc-top">
+                                        <div class="lvc-pin">
+                                            <i class="bi bi-geo-alt-fill"></i>
+                                        </div>
+                                        <div class="lvc-title-wrap">
+                                            <div class="lvc-title-row">
+                                                <strong><?php echo htmlspecialchars($cab['nama']); ?></strong>
+                                                <span class="lvc-open-pill"><span class="lvc-open-dot"></span> Buka</span>
+                                            </div>
+                                            <p class="lvc-addr"><?php echo htmlspecialchars($cab['alamat']); ?></p>
+                                        </div>
+                                    </div>
+                                            <div class="lvc-bottom">
+                                                <div class="lvc-chips">
+                                                    <span class="lvc-chip"><i class="bi bi-grid-3x3-gap-fill"></i>
+                                                        <?php echo (int) $cab['jumlah_lapangan']; ?> Lapangan</span>
+                                                    <span class="lvc-chip lvc-count-chip"
+                                                        data-branch-count="<?php echo (int) $cab['id']; ?>"><i
+                                                            class="bi bi-calendar2-check"></i> 0 Jadwal</span>
+                                                </div>
+                                                <a href="https://maps.google.com/?q=<?php echo $mapsQuery; ?>"
+                                                    target="_blank" rel="noopener noreferrer" class="lvc-map-btn"
+                                                    title="Buka lokasi di Google Maps" onclick="event.stopPropagation();">
+                                                    Peta <i class="bi bi-arrow-up-right"></i>
+                                                </a>
+                                            </div>
+                                        </div>
+                                    <?php endforeach; ?>
                                 </div>
-                                <p class="live-loc-addr"><?php echo htmlspecialchars($cab['alamat']); ?></p>
                             </div>
-                            <a href="https://maps.google.com/?q=<?php echo $mapsQuery; ?>" target="_blank" rel="noopener noreferrer"
-                               class="live-loc-map" title="Buka di Google Maps" onclick="event.stopPropagation();">
-                                <i class="bi bi-box-arrow-up-right"></i>
-                            </a>
-                        </div>
-                    <?php endforeach; ?>
-                </div>
-            </div>
 
-            <div class="booking-list-container">
-                <!-- Live Booking Cards (rendered by JS calling api_bookings.php) -->
-                <div id="live-booking-list" class="booking-list">
-                    <!-- Shimmer Loader -->
-                    <div style="text-align:center; padding: 40px; color: var(--text-secondary);">
-                        <div
-                            style="width: 40px; height: 40px; border: 4px solid var(--border); border-top-color: var(--primary); border-radius: 50%; animation: spin 1s linear infinite; margin: 0 auto 16px;">
+                            <div class="booking-list-container">
+                                <!-- Live Booking Cards (rendered by JS calling api_bookings.php) -->
+                                <div id="live-booking-list" class="booking-list">
+                                    <!-- Shimmer Loader -->
+                                    <div style="text-align:center; padding: 40px; color: var(--text-secondary);">
+                                        <div
+                                            style="width: 40px; height: 40px; border: 4px solid var(--border); border-top-color: var(--primary); border-radius: 50%; animation: spin 1s linear infinite; margin: 0 auto 16px;">
+                                        </div>
+                                        <p>Memuat jadwal terbaru...</p>
+                                    </div>
+                                </div>
+                            </div>
                         </div>
-                        <p>Memuat jadwal terbaru...</p>
-                    </div>
-                </div>
-            </div>
-        </div>
     </section>
 
     <!-- FOOTER -->
@@ -265,7 +281,9 @@ if (isLoggedIn()) {
                     </svg>
                     <span>HM BADMINTON</span>
                 </div>
-                <p>HM Badminton Court menyediakan arena lapangan bulutangkis indoor berkualitas tinggi di Medan dengan sistem reservasi online yang praktis, layanan pelanggan responsif, dan fasilitas bermain berstandar unggul.</p>
+                <p>HM Badminton Court menyediakan arena lapangan bulutangkis indoor berkualitas tinggi di Medan dengan
+                    sistem reservasi online yang praktis, layanan pelanggan responsif, dan fasilitas bermain berstandar
+                    unggul.</p>
                 <div class="footer-social">
                     <a href="https://facebook.com" target="_blank" aria-label="Facebook"><i
                             class="bi bi-facebook"></i></a>
@@ -281,8 +299,10 @@ if (isLoggedIn()) {
                 <ul class="footer-links">
                     <li><a href="#home"><i class="bi bi-chevron-right"></i> Beranda</a></li>
                     <li><a href="#live-booking"><i class="bi bi-chevron-right"></i> Jadwal Langsung</a></li>
-                    <li><a href="<?php echo BASE_URL; ?>auth/login.php"><i class="bi bi-chevron-right"></i> Masuk Sistem</a></li>
-                    <li><a href="<?php echo BASE_URL; ?>auth/register.php"><i class="bi bi-chevron-right"></i> Daftar Akun</a></li>
+                    <li><a href="<?php echo BASE_URL; ?>auth/login.php"><i class="bi bi-chevron-right"></i> Masuk
+                            Sistem</a></li>
+                    <li><a href="<?php echo BASE_URL; ?>auth/register.php"><i class="bi bi-chevron-right"></i> Daftar
+                            Akun</a></li>
                 </ul>
             </div>
 
@@ -318,7 +338,8 @@ if (isLoggedIn()) {
         <div class="footer-bottom">
             <div class="footer-bottom-inner">
                 <p>&copy; <?php echo date('Y'); ?> Penyewaan Lapangan HM Badminton Court. Hak Cipta Dilindungi.</p>
-                <p>Dirancang dengan <i class="bi bi-heart-fill text-primary" style="font-size: 0.8rem"></i> untuk Pecinta
+                <p>Dirancang dengan <i class="bi bi-heart-fill text-primary" style="font-size: 0.8rem"></i> untuk
+                    Pecinta
                     Bulutangkis</p>
             </div>
         </div>

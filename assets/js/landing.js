@@ -170,7 +170,7 @@ document.addEventListener('DOMContentLoaded', function () {
     const bookingContainer = document.getElementById('live-booking-list');
     const syncStatusEl = document.getElementById('live-sync-status');
     const filterButtons = document.querySelectorAll('.live-seg-btn');
-    const branchLocItems = document.querySelectorAll('.live-loc-item[data-cabang-loc]');
+    const branchLocItems = document.querySelectorAll('.live-venue-card[data-cabang-loc]');
     let activeCabangFilter = 0;
 
     function setActiveCabangFilter(cabangId) {
@@ -185,6 +185,16 @@ document.addEventListener('DOMContentLoaded', function () {
             item.classList.toggle('active', activeCabangFilter > 0 && cid === activeCabangFilter);
         });
         fetchLiveBookings();
+    }
+
+    function updateBranchCountBadges(branchCounts) {
+        const counts = branchCounts || {};
+        document.querySelectorAll('.lvc-count-chip[data-branch-count]').forEach(function (chip) {
+            const cid = chip.getAttribute('data-branch-count');
+            const num = parseInt(counts[cid] || '0', 10) || 0;
+            chip.innerHTML = '<i class="bi bi-calendar2-check"></i> ' + num + ' Jadwal Aktif';
+            chip.classList.toggle('has-live', num > 0);
+        });
     }
 
     window.selectLiveBranch = function (cabangId) {
@@ -213,6 +223,7 @@ document.addEventListener('DOMContentLoaded', function () {
         fetch(apiUrl, { cache: 'no-store' })
             .then(function (response) { return response.json(); })
             .then(function (data) {
+                updateBranchCountBadges(data.branch_counts);
                 renderBookings(data);
                 if (syncStatusEl && data.server_time) {
                     syncStatusEl.innerHTML = '<span class="live-dot"></span> Diperbarui ' + escapeHtml(data.server_time);

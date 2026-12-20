@@ -52,6 +52,18 @@ try {
 
     $slotsMap = getReservasiSlotsMap(array_column($bookings, 'id'));
 
+    // Per-branch live active booking counts
+    $stmtBranchCnt = $db->query("SELECT l.cabang_id, COUNT(r.id) AS active_count
+        FROM reservasi r
+        JOIN lapangan l ON r.lapangan_id = l.id
+        WHERE r.status IN ('pending', 'confirmed')
+          AND (r.tanggal > CURDATE() OR (r.tanggal = CURDATE() AND r.waktu_selesai > CURTIME()))
+        GROUP BY l.cabang_id");
+    $branchCounts = [];
+    foreach ($stmtBranchCnt->fetchAll(PDO::FETCH_ASSOC) as $bcRow) {
+        $branchCounts[(int) $bcRow['cabang_id']] = (int) $bcRow['active_count'];
+    }
+
     // Format tanggal Indonesia, kode ikonik, rincian slot multi-jam, dan samarkan nama pelanggan demi privasi
     $formattedBookings = [];
     foreach ($bookings as $b) {
@@ -91,6 +103,7 @@ try {
         'total' => count($formattedBookings),
         'server_time' => date('d/m/Y H:i:s'),
         'cabang_list' => getCabang(),
+        'branch_counts' => $branchCounts,
         'bookings' => $formattedBookings
     ]);
 
