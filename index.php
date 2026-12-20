@@ -187,31 +187,48 @@ if (isLoggedIn()) {
             <div class="section-header animate-on-scroll animate-fade-up" style="margin-bottom: var(--space-8);">
                 <span class="section-label"><i class="bi bi-activity"></i> Status Langsung</span>
                 <h2 class="section-title">Jadwal Langsung</h2>
-                <p class="section-subtitle">Pantau jadwal aktif tiap cabang secara real-time langsung dari database.</p>
+                <p class="section-subtitle">Pantau jadwal aktif dan informasi lokasi setiap cabang secara real-time.</p>
             </div>
 
             <?php $cabangListPublic = getCabang(); ?>
-            <div class="live-toolbar">
-                <div class="live-branch-strip" id="cabangFilterPills">
-                    <button type="button" class="live-branch-pill active" data-cabang="0">
-                        <span class="lbp-icon"><i class="bi bi-grid-fill"></i></span>
-                        <span class="lbp-text">
-                            <strong>Semua Cabang</strong>
-                            <small>Tampilkan seluruh lokasi</small>
-                        </span>
-                    </button>
-                    <?php foreach ($cabangListPublic as $cab): ?>
-                        <button type="button" class="live-branch-pill" data-cabang="<?php echo (int) $cab['id']; ?>">
-                            <span class="lbp-icon"><i class="bi bi-geo-alt-fill"></i></span>
-                            <span class="lbp-text">
-                                <strong><?php echo htmlspecialchars($cab['nama']); ?></strong>
-                                <small><?php echo htmlspecialchars($cab['alamat']); ?> &middot; <?php echo (int) $cab['jumlah_lapangan']; ?> Lap.</small>
-                            </span>
+            <div class="live-schedule-shell">
+                <div class="live-shell-header">
+                    <div class="live-segment-group" id="cabangFilterPills" role="tablist" aria-label="Filter Cabang">
+                        <button type="button" class="live-seg-btn active" data-cabang="0" role="tab" aria-selected="true">
+                            Semua Cabang
                         </button>
-                    <?php endforeach; ?>
+                        <?php foreach ($cabangListPublic as $cab): ?>
+                            <button type="button" class="live-seg-btn" data-cabang="<?php echo (int) $cab['id']; ?>" role="tab" aria-selected="false">
+                                <i class="bi bi-geo-alt-fill"></i> <?php echo htmlspecialchars($cab['nama']); ?>
+                            </button>
+                        <?php endforeach; ?>
+                    </div>
+                    <div id="live-sync-status" class="live-sync-pill">
+                        <span class="live-dot"></span> Live DB
+                    </div>
                 </div>
-                <div id="live-sync-status" class="live-sync-pill">
-                    <span class="live-dot"></span> Live DB
+
+                <!-- Compact Modern Branch Location Strip -->
+                <div class="live-locations-grid" id="liveBranchLocations">
+                    <?php foreach ($cabangListPublic as $cab): ?>
+                        <?php $mapsQuery = urlencode($cab['nama'] . ' ' . $cab['alamat']); ?>
+                        <div class="live-loc-item" data-cabang-loc="<?php echo (int) $cab['id']; ?>" onclick="selectLiveBranch(<?php echo (int) $cab['id']; ?>)">
+                            <div class="live-loc-pin">
+                                <i class="bi bi-geo-alt-fill"></i>
+                            </div>
+                            <div class="live-loc-info">
+                                <div class="live-loc-top">
+                                    <strong><?php echo htmlspecialchars($cab['nama']); ?></strong>
+                                    <span class="live-loc-courts"><?php echo (int) $cab['jumlah_lapangan']; ?> Lapangan</span>
+                                </div>
+                                <p class="live-loc-addr"><?php echo htmlspecialchars($cab['alamat']); ?></p>
+                            </div>
+                            <a href="https://maps.google.com/?q=<?php echo $mapsQuery; ?>" target="_blank" rel="noopener noreferrer"
+                               class="live-loc-map" title="Buka di Google Maps" onclick="event.stopPropagation();">
+                                <i class="bi bi-box-arrow-up-right"></i>
+                            </a>
+                        </div>
+                    <?php endforeach; ?>
                 </div>
             </div>
 

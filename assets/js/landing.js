@@ -169,7 +169,8 @@ document.addEventListener('DOMContentLoaded', function () {
     // ============================================
     const bookingContainer = document.getElementById('live-booking-list');
     const syncStatusEl = document.getElementById('live-sync-status');
-    const filterButtons = document.querySelectorAll('.live-branch-pill');
+    const filterButtons = document.querySelectorAll('.live-seg-btn');
+    const branchLocItems = document.querySelectorAll('.live-loc-item[data-cabang-loc]');
     let activeCabangFilter = 0;
 
     function setActiveCabangFilter(cabangId) {
@@ -177,9 +178,19 @@ document.addEventListener('DOMContentLoaded', function () {
         filterButtons.forEach(function (b) {
             const isActive = (parseInt(b.getAttribute('data-cabang') || '0', 10) || 0) === activeCabangFilter;
             b.classList.toggle('active', isActive);
+            b.setAttribute('aria-selected', isActive ? 'true' : 'false');
+        });
+        branchLocItems.forEach(function (item) {
+            const cid = parseInt(item.getAttribute('data-cabang-loc') || '0', 10) || 0;
+            item.classList.toggle('active', activeCabangFilter > 0 && cid === activeCabangFilter);
         });
         fetchLiveBookings();
     }
+
+    window.selectLiveBranch = function (cabangId) {
+        const target = (parseInt(cabangId || '0', 10) || 0) === activeCabangFilter ? 0 : cabangId;
+        setActiveCabangFilter(target);
+    };
 
     filterButtons.forEach(function (btn) {
         btn.addEventListener('click', function () {
