@@ -206,7 +206,21 @@ require_once __DIR__ . '/../includes/header.php';
                                             <?php echo htmlspecialchars(getPaymentStatusLabel($r['payment_status'])); ?>
                                         </span>
 
-                                        <?php if ($hasRejectedProof && $r['payment_status'] === 'unpaid'): ?>
+                                        <?php if ($r['payment_status'] === 'dp_paid' && $r['status'] !== 'cancelled'): ?>
+                                            <?php $sisaBayarRow = max(0, (int) $r['total_harga'] - hitungTotalDibayar($r['id'])); ?>
+                                            <?php if ($sisaBayarRow > 0): ?>
+                                                <br>
+                                                <small style="color:#B45309; font-weight:600;">
+                                                    Sisa: <?php echo htmlspecialchars(formatRupiah($sisaBayarRow)); ?>
+                                                </small>
+                                            <?php endif; ?>
+                                            <?php if ($hasRejectedProof): ?>
+                                                <br>
+                                                <small style="color:#DC2626; font-weight:600;">
+                                                    Bukti pelunasan ditolak — unggah ulang
+                                                </small>
+                                            <?php endif; ?>
+                                        <?php elseif ($hasRejectedProof && $r['payment_status'] === 'unpaid'): ?>
                                             <br>
                                             <small style="color:#DC2626; font-weight:600;">
                                                 Bukti ditolak — unggah ulang
@@ -230,6 +244,17 @@ require_once __DIR__ . '/../includes/header.php';
                                                     ?>
                                                 </span>
                                             </div>
+
+                                        <?php elseif ($r['payment_status'] === 'dp_paid' && $r['status'] !== 'cancelled'): ?>
+                                            <?php if ($hasPendingProof): ?>
+                                                <span class="badge badge-info">
+                                                    ⏳ Verifikasi Pelunasan
+                                                </span>
+                                            <?php else: ?>
+                                                <span class="badge badge-pending">
+                                                    💳 Menunggu Pelunasan
+                                                </span>
+                                            <?php endif; ?>
 
                                         <?php elseif ($r['status'] === 'pending' && $hasPendingProof): ?>
                                             <span class="badge badge-info">
@@ -262,6 +287,22 @@ require_once __DIR__ . '/../includes/header.php';
                                                 ✕ Batal
                                             </a>
 
+                                        <?php elseif ($r['payment_status'] === 'dp_paid' && $r['status'] !== 'cancelled'): ?>
+
+                                            <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+                                                <a href="<?php echo BASE_URL; ?>pelanggan/pembayaran.php?reservasi_id=<?php echo (int) $r['id']; ?>"
+                                                    class="btn btn-sm btn-primary">
+                                                    💳 <?php echo $hasPendingProof ? 'Detail Pelunasan' : 'Ajukan Pelunasan'; ?>
+                                                </a>
+
+                                                <?php if ($r['status'] === 'confirmed' || $r['status'] === 'completed'): ?>
+                                                    <a href="<?php echo BASE_URL; ?>pelanggan/tiket.php?id=<?php echo (int) $r['id']; ?>"
+                                                        class="btn btn-sm btn-success">
+                                                        🎫 Tiket
+                                                    </a>
+                                                <?php endif; ?>
+                                            </div>
+
                                         <?php elseif (
                                             $r['status'] === 'confirmed' ||
                                             $r['status'] === 'completed' ||
@@ -271,13 +312,6 @@ require_once __DIR__ . '/../includes/header.php';
                                             <a href="<?php echo BASE_URL; ?>pelanggan/tiket.php?id=<?php echo (int) $r['id']; ?>"
                                                 class="btn btn-sm btn-success">
                                                 🎫 Tiket
-                                            </a>
-
-                                        <?php elseif ($r['payment_status'] === 'dp_paid'): ?>
-
-                                            <a href="<?php echo BASE_URL; ?>pelanggan/pembayaran.php?reservasi_id=<?php echo (int) $r['id']; ?>"
-                                                class="btn btn-sm btn-primary">
-                                                💳 Lunasi
                                             </a>
 
                                         <?php else: ?>
