@@ -51,6 +51,7 @@ if (!in_array($status_filter, ['pending', 'verified', 'rejected', 'all'])) {
 }
 $page = max(1, (int) ($_GET['page'] ?? 1));
 $paginasi = getPaymentsByCabangPaginated($cabang_id, $status_filter, $page, 10);
+$slotsMap = getReservasiSlotsMap(array_column($paginasi['data'], 'reservasi_id'));
 
 // Count per tab
 $stmtCounts = $db->prepare("SELECT p.status, COUNT(*) as cnt
@@ -66,7 +67,7 @@ foreach ($stmtCounts->fetchAll() as $row) {
 }
 $totalAll = $counts['pending'] + $counts['verified'] + $counts['rejected'];
 
-$title = 'Verifikasi & Kelola Pembayaran - Admin';
+$title = 'Verifikasi & Detail Pembayaran - Admin';
 $active_page = 'pembayaran';
 require_once __DIR__ . '/../includes/header.php';
 ?>
@@ -77,8 +78,8 @@ require_once __DIR__ . '/../includes/header.php';
     <main class="main-content">
         <header class="page-header">
             <div>
-                <h1>Verifikasi & Kelola Pembayaran</h1>
-                <p style="color:#64748B; font-size:0.9rem; margin-top:4px;">Verifikasi bukti transfer, edit nominal/status, atau hapus data pembayaran — otomatis tersinkron dengan status reservasi, jadwal pelanggan, dan stok alat.</p>
+                <h1>Verifikasi &amp; Detail Pembayaran</h1>
+                <p style="color:#64748B; font-size:0.9rem; margin-top:4px;">Verifikasi bukti transfer dan tinjau rincian lengkap pembayaran — otomatis tersinkron dengan status reservasi, jadwal pelanggan, dan stok alat.</p>
             </div>
             <span class="badge badge-info"><?php echo $paginasi['total']; ?> data</span>
         </header>
@@ -105,6 +106,42 @@ require_once __DIR__ . '/../includes/header.php';
                     <?php
                     $rental = getRentalByBookingId($p['reservasi_id']);
                     $rental_details = $rental ? getRentalDetailsWithEquipment($rental['rental_id']) : [];
+                    $allPaymentsForRes = getPaymentsByReservasi($p['reservasi_id']);
+                    $kodeRes = formatReservasiCode($p['reservasi_id'], $p['kode_reservasi'] ?? null);
+                    $waktuRingkas = formatSlotsListSummary($slotsMap[$p['reservasi_id']] ?? [], $p['waktu_mulai'], $p['waktu_selesai']);
+                    $rentalFee = $rental ? (int) $rental['total_rental_fee'] : 0;
+                    $courtFee = max(0, (int) $p['total_harga'] - $rentalFee);
+                    $sisaBayar = max(0, (int) $p['total_harga'] - (int) $p['total_dibayar']);
+
+                    $detailPayload = $p;
+                    $detailPayload['kode_reservasi'] = $kodeRes;
+                    $detailPayload['waktu_ringkas'] = $waktuRingkas;
+                    $detailPayload['tanggal_formatted'] = getHariIndo($p['tanggal']) . ', ' . formatTanggal($p['tanggal']);
+                    $detailPayload['status_label'] = getVerifStatusLabel($p['status']);
+                    $detailPayload['reservasi_status_label'] = getStatusLabel($p['reservasi_status']);
+                    $detailPayload['payment_status_label'] = getPaymentStatusLabel($p['reservasi_payment_status']);
+                    $detailPayload['rental_info'] = $rental ? [
+                        'rental_code' => '#RNT-' . str_pad($rental['rental_id'], 4, '0', STR_PAD_LEFT),
+                        'rental_status' => $rental['rental_status'],
+                        'total_rental_fee' => $rentalFee,
+                        'items' => $rental_details
+                    ] : null;
+                    $detailPayload['court_fee'] = $courtFee;
+                    $detailPayload['sisa_bayar'] = $sisaBayar;
+                    $detailPayload['all_payments'] = array_map(function ($ap) {
+                        return [
+                            'id' => (int) $ap['id'],
+                            'jenis' => strtoupper($ap['jenis']),
+                            'jumlah' => (int) $ap['jumlah'],
+                            'status' => $ap['status'],
+                            'status_label' => getVerifStatusLabel($ap['status']),
+                            'catatan_admin' => $ap['catatan_admin'] ?? '',
+                            'created_at' => date('d M Y H:i', strtotime($ap['created_at']))
+                        ];
+                    }, $allPaymentsForRes);
+                    $detailPayload['created_formatted'] = date('d M Y H:i', strtotime($p['created_at']));
+                    $detailPayload['updated_formatted'] = !empty($p['updated_at']) ? date('d M Y H:i', strtotime($p['updated_at'])) : '-';
+                    $detailPayload['bukti_url'] = !empty($p['bukti_transfer']) ? (BASE_URL . $p['bukti_transfer']) : '';
                     ?>
                     <div class="content-section payment-admin-card">
                         <div class="payment-header">
@@ -117,11 +154,11 @@ require_once __DIR__ . '/../includes/header.php';
                                 </div>
                                 <p>👤 <?php echo htmlspecialchars($p['user_nama']); ?> · 📱 <?php echo htmlspecialchars($p['no_telepon']); ?></p>
                                 <p>🏸 <?php echo htmlspecialchars($p['lapangan_nama']); ?> · <?php echo formatTanggal($p['tanggal']); ?> ·
-                                    <?php echo substr($p['waktu_mulai'], 0, 5); ?> - <?php echo substr($p['waktu_selesai'], 0, 5); ?>
+                                    <?php echo htmlspecialchars($waktuRingkas); ?> WIB
                                     (<?php echo (int) $p['durasi_jam']; ?> jam)
                                 </p>
                                 <p>
-                                    Reservasi <a href="<?php echo BASE_URL; ?>admin/reservasi.php?sort=id&dir=ASC">#<?php echo $p['reservasi_id']; ?></a>
+                                    Reservasi <a href="<?php echo BASE_URL; ?>admin/reservasi.php?q=<?php echo urlencode($kodeRes); ?>&sort=id&dir=ASC"><?php echo renderReservasiCodeBadge($p['reservasi_id'], $kodeRes); ?></a>
                                     · Total Tagihan: <strong><?php echo formatRupiah($p['total_harga']); ?></strong>
                                     · Terbayar Verified: <strong style="color:#16A34A;"><?php echo formatRupiah($p['total_dibayar']); ?></strong>
                                 </p>
@@ -161,19 +198,15 @@ require_once __DIR__ . '/../includes/header.php';
                         <?php endif; ?>
 
                         <div class="verifikasi-actions" style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+                            <button type="button" class="btn btn-primary"
+                                onclick='showPaymentDetailModal(<?php echo htmlspecialchars(json_encode($detailPayload), ENT_QUOTES, "UTF-8"); ?>)'>
+                                <i class="bi bi-eye-fill"></i> Lihat Detail Pembayaran
+                            </button>
+
                             <?php if ($p['status'] === 'pending'): ?>
                                 <button type="button" class="btn btn-success" onclick="showVerifModal(<?php echo $p['id']; ?>)">✅ Approve</button>
                                 <button type="button" class="btn btn-danger" onclick="showRejectModal(<?php echo $p['id']; ?>)">❌ Reject</button>
                             <?php endif; ?>
-
-                            <button type="button" class="btn btn-primary"
-                                onclick='showEditPaymentModal(<?php echo htmlspecialchars(json_encode($p), ENT_QUOTES, "UTF-8"); ?>)'>
-                                ✏️ Edit Pembayaran
-                            </button>
-                            <button type="button" class="btn btn-danger"
-                                onclick='showDeletePaymentModal(<?php echo (int) $p["id"]; ?>, <?php echo (int) $p["reservasi_id"]; ?>, <?php echo htmlspecialchars(json_encode($p["user_nama"]), ENT_QUOTES, "UTF-8"); ?>, <?php echo (int) $p["jumlah"]; ?>)'>
-                                🗑️ Hapus
-                            </button>
                         </div>
                     </div>
                 <?php endforeach; ?>
@@ -226,82 +259,18 @@ require_once __DIR__ . '/../includes/header.php';
     </div>
 </div>
 
-<!-- Edit Payment Modal -->
-<div id="editPaymentModal" class="modal-overlay" style="display:none;">
-    <div class="modal-box modal-lg">
-        <h3>✏️ Edit Data Pembayaran <span id="edit_pay_title_id"></span></h3>
-        <p id="edit_pay_context" style="color:#64748B; font-size:0.9rem; margin-bottom:14px;"></p>
-        <form method="POST" enctype="multipart/form-data">
-            <?php echo csrfInput(); ?>
-            <input type="hidden" name="payment_id" id="edit_payment_id">
-            <div class="form-row">
-                <div class="form-group">
-                    <label>Jenis Pembayaran</label>
-                    <select name="jenis" id="edit_jenis" required>
-                        <option value="full">Bayar Penuh (FULL)</option>
-                        <option value="dp">Uang Muka (DP)</option>
-                        <option value="pelunasan">Pelunasan</option>
-                    </select>
-                </div>
-                <div class="form-group">
-                    <label>Jumlah Pembayaran (Rp) <span class="required">*</span></label>
-                    <input type="number" name="jumlah" id="edit_jumlah" min="1" required>
-                </div>
-            </div>
-            <div class="form-row">
-                <div class="form-group">
-                    <label>Status Verifikasi</label>
-                    <select name="status" id="edit_status" required onchange="toggleRejectCancelOption()">
-                        <option value="pending">⏳ Menunggu (Pending)</option>
-                        <option value="verified">✅ Terverifikasi (Verified)</option>
-                        <option value="rejected">❌ Ditolak (Rejected)</option>
-                    </select>
-                </div>
-                <div class="form-group">
-                    <label>Ganti Bukti Transfer (Opsional)</label>
-                    <input type="file" name="bukti_transfer" accept="image/jpeg,image/png,image/jpg" class="file-input">
-                </div>
-            </div>
-            <div class="form-group">
-                <label>Catatan Admin</label>
-                <textarea name="catatan_admin" id="edit_catatan" rows="2" placeholder="Tambahkan catatan admin..."></textarea>
-            </div>
-            <div class="form-group" id="rejectCancelWrapper" style="display:none; background:#FEF2F2; border:1px solid #FECACA; padding:10px 12px; border-radius:8px;">
-                <label style="display:flex; align-items:center; gap:8px; cursor:pointer; margin:0; color:#991B1B; font-weight:600;">
-                    <input type="checkbox" name="cancel_if_rejected" value="1">
-                    Sekaligus batalkan reservasi terkait (buka kembali slot jadwal di halaman reservasi pelanggan)
-                </label>
-            </div>
-            <div class="modal-actions">
-                <button type="button" class="btn btn-secondary" onclick="closeModal('editPaymentModal')">Batal</button>
-                <button type="submit" name="edit_payment" value="1" class="btn btn-primary">💾 Simpan Perubahan</button>
-            </div>
-        </form>
-    </div>
-</div>
-
-<!-- Delete Payment Modal -->
-<div id="deletePaymentModal" class="modal-overlay" style="display:none;">
-    <div class="modal-box">
-        <h3>🗑️ Hapus Data Pembayaran</h3>
-        <p id="delete_pay_info" style="margin-bottom:12px;"></p>
-        <form method="POST">
-            <?php echo csrfInput(); ?>
-            <input type="hidden" name="payment_id" id="delete_payment_id">
-            <div style="background:#FFFBEB; border:1px solid #FDE68A; padding:10px 12px; border-radius:8px; margin-bottom:14px; font-size:0.88rem; color:#92400E;">
-                Penghapusan pembayaran akan menghitung ulang total terbayar pada reservasi terkait serta menyinkronkan status sewa &amp; stok peralatan di database.
-            </div>
-            <div class="form-group" style="background:#FEF2F2; border:1px solid #FECACA; padding:10px 12px; border-radius:8px;">
-                <label style="display:flex; align-items:center; gap:8px; cursor:pointer; margin:0; color:#991B1B; font-weight:600;">
-                    <input type="checkbox" name="also_cancel_reservasi" value="1">
-                    Batalkan juga reservasi terkait agar slot jadwal di <code>/pelanggan/reservasi.php</code> langsung tersedia kembali
-                </label>
-            </div>
-            <div class="modal-actions">
-                <button type="button" class="btn btn-secondary" onclick="closeModal('deletePaymentModal')">Batal</button>
-                <button type="submit" name="delete_payment" value="1" class="btn btn-danger">🗑️ Hapus Permanen</button>
-            </div>
-        </form>
+<!-- View Full Payment Details Modal -->
+<div id="detailPaymentModal" class="modal-overlay" style="display:none;">
+    <div class="modal-box modal-lg" style="max-width:780px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:12px;">
+            <h3 style="margin:0;"><i class="bi bi-receipt-cutoff text-primary"></i> Detail Lengkap Pembayaran <span id="dp_title_id"></span></h3>
+            <span id="dp_status_badge" class="badge"></span>
+        </div>
+        <div id="dp_content"></div>
+        <div class="modal-actions" style="justify-content:space-between; margin-top:16px;">
+            <div id="dp_quick_verif" style="display:flex; gap:8px; flex-wrap:wrap;"></div>
+            <button type="button" class="btn btn-secondary" onclick="closeModal('detailPaymentModal')">Tutup</button>
+        </div>
     </div>
 </div>
 
@@ -313,6 +282,14 @@ require_once __DIR__ . '/../includes/header.php';
 </div>
 
 <script>
+    function fmtRp(val) {
+        return 'Rp ' + Number(val || 0).toLocaleString('id-ID');
+    }
+    function escHtml(txt) {
+        const d = document.createElement('div');
+        d.textContent = txt == null ? '' : String(txt);
+        return d.innerHTML;
+    }
     function showVerifModal(id) {
         document.getElementById('verif_payment_id').value = id;
         document.getElementById('verifModal').style.display = 'flex';
@@ -321,28 +298,104 @@ require_once __DIR__ . '/../includes/header.php';
         document.getElementById('reject_payment_id').value = id;
         document.getElementById('rejectModal').style.display = 'flex';
     }
-    function showEditPaymentModal(p) {
-        document.getElementById('edit_payment_id').value = p.id;
-        document.getElementById('edit_pay_title_id').textContent = '#' + p.id;
-        document.getElementById('edit_pay_context').textContent =
-            'Reservasi #' + p.reservasi_id + ' · ' + p.user_nama + ' (' + p.lapangan_nama + ', ' + p.tanggal + ') · Tagihan: Rp ' + Number(p.total_harga).toLocaleString('id-ID');
-        document.getElementById('edit_jenis').value = p.jenis || 'full';
-        document.getElementById('edit_jumlah').value = p.jumlah || 0;
-        document.getElementById('edit_status').value = p.status || 'pending';
-        document.getElementById('edit_catatan').value = p.catatan_admin || '';
-        toggleRejectCancelOption();
-        document.getElementById('editPaymentModal').style.display = 'flex';
-    }
-    function toggleRejectCancelOption() {
-        const st = document.getElementById('edit_status').value;
-        document.getElementById('rejectCancelWrapper').style.display = (st === 'rejected') ? 'block' : 'none';
-    }
-    function showDeletePaymentModal(id, reservasiId, userNama, jumlah) {
-        document.getElementById('delete_payment_id').value = id;
-        document.getElementById('delete_pay_info').innerHTML =
-            'Apakah Anda yakin ingin menghapus <strong>Pembayaran #' + id + '</strong> sebesar <strong>Rp ' +
-            Number(jumlah).toLocaleString('id-ID') + '</strong> dari <strong>' + userNama + '</strong> (Reservasi #' + reservasiId + ')?';
-        document.getElementById('deletePaymentModal').style.display = 'flex';
+    function showPaymentDetailModal(p) {
+        document.getElementById('dp_title_id').textContent = '#' + p.id + ' (' + p.kode_reservasi + ')';
+        const stBadge = document.getElementById('dp_status_badge');
+        stBadge.className = 'badge badge-' + (p.status || 'pending');
+        stBadge.textContent = p.status_label || String(p.status).toUpperCase();
+
+        const jenisMap = { full: 'Bayar Penuh (100%)', dp: 'Uang Muka 50% (DP)', pelunasan: 'Pelunasan Sisa Tagihan' };
+        const jenisText = jenisMap[p.jenis] || String(p.jenis || '').toUpperCase();
+
+        let rentalHtml = '';
+        if (p.rental_info && p.rental_info.items && p.rental_info.items.length > 0) {
+            const rows = p.rental_info.items.map(it =>
+                `<tr>
+                    <td>${escHtml(it.equipment_name)}</td>
+                    <td style="text-align:center;">${it.quantity}</td>
+                    <td>${fmtRp(it.unit_price)}</td>
+                    <td><strong>${fmtRp(it.subtotal)}</strong></td>
+                    <td><span class="badge badge-info">${escHtml(it.item_status || 'pending')}</span></td>
+                </tr>`
+            ).join('');
+            rentalHtml = `
+                <div style="margin-top:16px;">
+                    <h4 style="margin:0 0 8px; font-size:0.95rem;"><i class="bi bi-bag-check-fill text-primary"></i> Rincian Sewa Peralatan (${escHtml(p.rental_info.rental_code)} · ${escHtml(String(p.rental_info.rental_status).toUpperCase())})</h4>
+                    <div class="table-responsive">
+                        <table class="data-table" style="font-size:0.84rem;">
+                            <thead><tr><th>Peralatan</th><th style="text-align:center;">Qty</th><th>Harga/Sesi</th><th>Subtotal</th><th>Status Item</th></tr></thead>
+                            <tbody>${rows}</tbody>
+                        </table>
+                    </div>
+                </div>
+            `;
+        }
+
+        let historyHtml = '';
+        if (p.all_payments && p.all_payments.length > 0) {
+            const hRows = p.all_payments.map(ap =>
+                `<tr style="${Number(ap.id) === Number(p.id) ? 'background:#EFF6FF; font-weight:600;' : ''}">
+                    <td>#${ap.id}</td>
+                    <td>${escHtml(ap.jenis)}</td>
+                    <td>${fmtRp(ap.jumlah)}</td>
+                    <td><span class="badge badge-${escHtml(ap.status)}">${escHtml(ap.status_label)}</span></td>
+                    <td>${escHtml(ap.created_at)}</td>
+                    <td>${escHtml(ap.catatan_admin || '-')}</td>
+                </tr>`
+            ).join('');
+            historyHtml = `
+                <div style="margin-top:16px;">
+                    <h4 style="margin:0 0 8px; font-size:0.95rem;"><i class="bi bi-clock-history text-primary"></i> Seluruh Riwayat Pembayaran Reservasi ${escHtml(p.kode_reservasi)}</h4>
+                    <div class="table-responsive">
+                        <table class="data-table" style="font-size:0.84rem;">
+                            <thead><tr><th>ID</th><th>Jenis</th><th>Nominal</th><th>Status</th><th>Tanggal</th><th>Catatan Admin</th></tr></thead>
+                            <tbody>${hRows}</tbody>
+                        </table>
+                    </div>
+                </div>
+            `;
+        }
+
+        const buktiBlock = p.bukti_url
+            ? `<div style="margin-top:12px;">
+                    <label style="display:block; font-size:0.8rem; color:#64748B; font-weight:600; margin-bottom:6px;">Bukti Transfer (Klik untuk memperbesar)</label>
+                    <img src="${escHtml(p.bukti_url)}" alt="Bukti Transfer" style="max-width:100%; max-height:240px; border-radius:10px; border:1px solid #CBD5E1; cursor:pointer;" onclick="openImageModal('${escHtml(p.bukti_url)}')">
+               </div>`
+            : `<p class="text-muted">Tidak ada file bukti transfer.</p>`;
+
+        document.getElementById('dp_content').innerHTML = `
+            <div class="detail-grid">
+                <div class="detail-item"><label>Kode Reservasi</label><p><strong>${escHtml(p.kode_reservasi)}</strong></p></div>
+                <div class="detail-item"><label>Pelanggan</label><p>${escHtml(p.user_nama)} (${escHtml(p.no_telepon)})</p></div>
+                <div class="detail-item"><label>Email Pelanggan</label><p>${escHtml(p.user_email || '-')}</p></div>
+                <div class="detail-item"><label>Cabang &amp; Lokasi</label><p>${escHtml(p.cabang_nama || '-')} · ${escHtml(p.cabang_alamat || '')}</p></div>
+                <div class="detail-item"><label>Lapangan</label><p>${escHtml(p.lapangan_nama)}</p></div>
+                <div class="detail-item"><label>Jadwal Main</label><p>${escHtml(p.tanggal_formatted)} · ${escHtml(p.waktu_ringkas)} WIB (${p.durasi_jam} jam)</p></div>
+                <div class="detail-item"><label>Status Reservasi</label><p>${escHtml(p.reservasi_status_label)} (${escHtml(p.payment_status_label)})</p></div>
+                <div class="detail-item"><label>Jenis Pembayaran</label><p>${escHtml(jenisText)}</p></div>
+                <div class="detail-item"><label>Nominal Transaksi Ini</label><p><strong style="color:#E11D48; font-size:1.05rem;">${fmtRp(p.jumlah)}</strong></p></div>
+                <div class="detail-item"><label>Rincian Tagihan</label><p>Lapangan: ${fmtRp(p.court_fee)} · Alat: ${fmtRp(p.rental_info ? p.rental_info.total_rental_fee : 0)}</p></div>
+                <div class="detail-item"><label>Total Tagihan / Terbayar / Sisa</label><p><strong>${fmtRp(p.total_harga)}</strong> / <span style="color:#16A34A;">${fmtRp(p.total_dibayar)}</span> / <span style="color:#DC2626;">${fmtRp(p.sisa_bayar)}</span></p></div>
+                <div class="detail-item"><label>Waktu Upload &amp; Verifikator</label><p>${escHtml(p.created_formatted)} · Verifikator: ${escHtml(p.verified_by_nama || '-')} (${escHtml(p.updated_formatted)})</p></div>
+                ${p.catatan_admin ? `<div class="detail-item" style="grid-column:1/-1;"><label>Catatan Admin</label><p>${escHtml(p.catatan_admin)}</p></div>` : ''}
+                ${p.reservasi_catatan ? `<div class="detail-item" style="grid-column:1/-1;"><label>Catatan Reservasi</label><p style="white-space:pre-line;">${escHtml(p.reservasi_catatan)}</p></div>` : ''}
+            </div>
+            ${buktiBlock}
+            ${rentalHtml}
+            ${historyHtml}
+        `;
+
+        const quickVerifEl = document.getElementById('dp_quick_verif');
+        if (p.status === 'pending') {
+            quickVerifEl.innerHTML = `
+                <button type="button" class="btn btn-success" onclick="closeModal('detailPaymentModal'); showVerifModal(${p.id});">✅ Approve Pembayaran Ini</button>
+                <button type="button" class="btn btn-danger" onclick="closeModal('detailPaymentModal'); showRejectModal(${p.id});">❌ Tolak Pembayaran Ini</button>
+            `;
+        } else {
+            quickVerifEl.innerHTML = '';
+        }
+
+        document.getElementById('detailPaymentModal').style.display = 'flex';
     }
     function closeModal(id) { document.getElementById(id).style.display = 'none'; }
     function openImageModal(src) {

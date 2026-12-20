@@ -1747,6 +1747,18 @@ body, input, select, textarea, button {
 .nav-badge {
     background: var(--danger) !important;
 }
+.nav-badge-urgent {
+    background: #DC2626 !important;
+    color: #FFFFFF !important;
+}
+.nav-badge-verif {
+    background: #D97706 !important;
+    color: #FFFFFF !important;
+}
+.nav-badge-active {
+    background: #16A34A !important;
+    color: #FFFFFF !important;
+}
 
 /* Form Overrides */
 .form-group input:focus,

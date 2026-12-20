@@ -1,9 +1,10 @@
 <?php
 /**
  * FILE: includes/sidebar_pelanggan.php
- * FUNGSI: Sidebar navigasi untuk pelanggan (reusable)
+ * FUNGSI: Sidebar navigasi untuk pelanggan (reusable) + notifikasi status reservasi yang sedang berlangsung
  * VARIABEL: $active_page — nama halaman aktif
  */
+$_ongoing_summary = getOngoingReservasiSummaryByUser($_SESSION['user_id'] ?? 0);
 ?>
 <!-- Mobile Header Bar for Dashboard Layout -->
 <div class="mobile-header no-print">
@@ -42,8 +43,17 @@
             <span class="nav-icon"><i class="bi bi-calendar3"></i></span><span>Buat Reservasi</span>
         </a>
         <a href="<?php echo BASE_URL; ?>pelanggan/riwayat.php"
-            class="nav-item <?php echo ($active_page ?? '') === 'riwayat' ? 'active' : ''; ?>">
-            <span class="nav-icon"><i class="bi bi-journal-text"></i></span><span>Riwayat Reservasi</span>
+            class="nav-item <?php echo ($active_page ?? '') === 'riwayat' ? 'active' : ''; ?>"
+            id="sidebarRiwayatTab"
+            title="<?php echo htmlspecialchars($_ongoing_summary['tooltip'] ?: 'Riwayat Reservasi'); ?>">
+            <span class="nav-icon"><i class="bi bi-journal-text"></i></span>
+            <span>Riwayat Reservasi</span>
+            <?php if ($_ongoing_summary['total'] > 0): ?>
+                <span id="sidebarOngoingBadge"
+                      class="nav-badge nav-badge-<?php echo htmlspecialchars($_ongoing_summary['badge_type']); ?>">
+                    <?php echo htmlspecialchars($_ongoing_summary['badge_text']); ?>
+                </span>
+            <?php endif; ?>
         </a>
         <a href="<?php echo BASE_URL; ?>pelanggan/profil.php"
             class="nav-item <?php echo ($active_page ?? '') === 'profil' ? 'active' : ''; ?>">

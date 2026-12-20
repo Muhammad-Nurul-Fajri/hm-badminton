@@ -14,7 +14,8 @@ $db = getDB();
 if (isset($_GET['ajax_expire'])) {
     header('Content-Type: application/json');
     $cancelledCount = cancelExpiredUnpaidReservations($db);
-    echo json_encode(['status' => 'success', 'cancelled' => $cancelledCount]);
+    $ongoing = getOngoingReservasiSummaryByUser($_SESSION['user_id']);
+    echo json_encode(['status' => 'success', 'cancelled' => $cancelledCount, 'ongoing' => $ongoing]);
     exit;
 }
 
