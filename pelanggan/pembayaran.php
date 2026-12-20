@@ -27,15 +27,15 @@ if ($reservasi['status'] === 'cancelled') {
 
 $remainingSec = getReservationPaymentDeadlineSeconds($reservasi);
 
-// Hitung sisa bayar & default nominal per jenis pembayaran
+// Hitung sisa bayar & nominal tetap per jenis pembayaran (otomatis & tidak dapat diubah pengguna)
 $totalTagihan = (int) $reservasi['total_harga'];
 $totalDibayar = hitungTotalDibayar($reservasi_id);
 $sisaBayar = max(0, $totalTagihan - $totalDibayar);
 $dpDefaultAmount = min($sisaBayar, (int) ceil($totalTagihan * 0.5));
 $fullDefaultAmount = $sisaBayar;
 $pelunasanDefaultAmount = $sisaBayar;
-$defaultJenis = ($totalDibayar > 0) ? 'pelunasan' : 'full';
-$initialDefaultJumlah = ($defaultJenis === 'pelunasan') ? $pelunasanDefaultAmount : $fullDefaultAmount;
+$defaultJenis = ($totalDibayar > 0) ? 'pelunasan' : 'dp';
+$initialDefaultJumlah = ($defaultJenis === 'dp') ? $dpDefaultAmount : $pelunasanDefaultAmount;
 
 // Ambil riwayat pembayaran
 $payments = getPaymentsByReservasi($reservasi_id);
@@ -56,22 +56,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['upload_bukti'])) {
     if ($totalDibayar > 0 && in_array($jenis, ['full', 'dp'])) {
         $jenis = 'pelunasan';
     } elseif ($totalDibayar == 0 && $jenis === 'pelunasan') {
-        $jenis = 'full';
+        $jenis = 'dp';
     }
 
-    $rawJumlah = isset($_POST['jumlah']) ? (int) $_POST['jumlah'] : 0;
-    if ($rawJumlah <= 0) {
-        if ($jenis === 'dp') $rawJumlah = $dpDefaultAmount;
-        else $rawJumlah = $sisaBayar;
+    // Enforce exact fixed transfer amount per payment type on server (cannot be modified by user)
+    if ($jenis === 'dp') {
+        $jumlah = $dpDefaultAmount;
+    } elseif ($jenis === 'pelunasan') {
+        $jumlah = $pelunasanDefaultAmount;
+    } else {
+        $jumlah = $fullDefaultAmount;
     }
-    $jumlah = $rawJumlah;
 
     $errors = [];
-    if ($jumlah <= 0) $errors[] = 'Jumlah pembayaran harus diisi';
+    if ($jumlah <= 0) $errors[] = 'Jumlah pembayaran harus lebih dari 0';
     if ($jumlah > $sisaBayar) $errors[] = 'Jumlah melebihi sisa tagihan';
-    if ($jenis === 'dp' && $jumlah < $dpDefaultAmount) {
-        $errors[] = 'Pembayaran DP minimal 50% dari total tagihan (' . formatRupiah($dpDefaultAmount) . ')';
-    }
     if (empty($_FILES['bukti_transfer']['name'])) $errors[] = 'Upload bukti transfer wajib diisi';
 
     if (empty($errors)) {
@@ -183,30 +182,35 @@ require_once __DIR__ . '/../includes/header.php';
                     <div class="form-group">
                         <label>Jenis Pembayaran</label>
                         <select name="jenis" id="jenisPembayaran" required>
-                            <option value="full"
-                                    data-amount="<?php echo $fullDefaultAmount; ?>"
-                                    data-hint="Otomatis diisi 100% penuh dari total tagihan (<?php echo htmlspecialchars(formatRupiah($fullDefaultAmount)); ?>)."
-                                    <?php echo $totalDibayar == 0 ? 'selected' : 'disabled'; ?>>
-                                Bayar Penuh (100% · <?php echo formatRupiah($fullDefaultAmount); ?>)
-                            </option>
                             <option value="dp"
                                     data-amount="<?php echo $dpDefaultAmount; ?>"
-                                    data-hint="Otomatis diisi 50% Uang Muka dari total tagihan (<?php echo htmlspecialchars(formatRupiah($dpDefaultAmount)); ?>)."
-                                    <?php echo $totalDibayar == 0 ? '' : 'disabled'; ?>>
+                                    data-hint="🔒 Nominal otomatis 50% Uang Muka dari total tagihan (<?php echo htmlspecialchars(formatRupiah($dpDefaultAmount)); ?>) — tidak dapat diubah."
+                                    <?php echo $totalDibayar == 0 ? 'selected' : 'disabled'; ?>>
                                 Uang Muka 50% (DP 50% · <?php echo formatRupiah($dpDefaultAmount); ?>)
+                            </option>
+                            <option value="full"
+                                    data-amount="<?php echo $fullDefaultAmount; ?>"
+                                    data-hint="🔒 Nominal otomatis 100% penuh dari total tagihan (<?php echo htmlspecialchars(formatRupiah($fullDefaultAmount)); ?>) — tidak dapat diubah."
+                                    <?php echo $totalDibayar == 0 ? '' : 'disabled'; ?>>
+                                Bayar Penuh (100% · <?php echo formatRupiah($fullDefaultAmount); ?>)
                             </option>
                             <option value="pelunasan"
                                     data-amount="<?php echo $pelunasanDefaultAmount; ?>"
-                                    data-hint="Otomatis diisi seluruh sisa tagihan yang belum dibayar (<?php echo htmlspecialchars(formatRupiah($pelunasanDefaultAmount)); ?>)."
+                                    data-hint="🔒 Nominal otomatis seluruh sisa tagihan yang belum dibayar (<?php echo htmlspecialchars(formatRupiah($pelunasanDefaultAmount)); ?>) — tidak dapat diubah."
                                     <?php echo $totalDibayar > 0 ? 'selected' : 'disabled'; ?>>
                                 Pelunasan Sisa Tagihan (<?php echo formatRupiah($pelunasanDefaultAmount); ?>)
                             </option>
                         </select>
                     </div>
                     <div class="form-group">
-                        <label>Jumlah Transfer (Rp)</label>
-                        <input type="number" name="jumlah" id="jumlahTransfer" required min="1" max="<?php echo $sisaBayar; ?>"
-                               value="<?php echo $initialDefaultJumlah; ?>" placeholder="Masukkan jumlah">
+                        <label>Jumlah Transfer (Rp) <span style="font-size:0.78rem; color:#64748B; font-weight:500;">(Otomatis &amp; Terkunci)</span></label>
+                        <div style="position:relative;">
+                            <input type="number" name="jumlah" id="jumlahTransfer" required
+                                   value="<?php echo $initialDefaultJumlah; ?>" readonly
+                                   aria-readonly="true"
+                                   style="background:#F1F5F9; color:#0F172A; font-weight:700; cursor:not-allowed; padding-right:36px;">
+                            <i class="bi bi-lock-fill" style="position:absolute; right:12px; top:50%; transform:translateY(-50%); color:#64748B;" title="Nominal terkunci otomatis"></i>
+                        </div>
                         <small id="jumlahTransferHint" style="display:block; margin-top:6px; color:#1E40AF; font-weight:600; font-size:0.8rem;"></small>
                     </div>
                 </div>
@@ -267,12 +271,14 @@ require_once __DIR__ . '/../includes/header.php';
         if (!jenisSel || !jumlahInp) return;
         const selectedOpt = jenisSel.options[jenisSel.selectedIndex];
         if (!selectedOpt) return;
-        const defaultAmt = parseInt(selectedOpt.getAttribute('data-amount') || '0', 10);
+        const fixedAmt = parseInt(selectedOpt.getAttribute('data-amount') || '0', 10);
         const hintText = selectedOpt.getAttribute('data-hint') || '';
-        if (!isNaN(defaultAmt) && defaultAmt > 0) {
-            jumlahInp.value = defaultAmt;
-            jumlahInp.min = (selectedOpt.value === 'dp') ? defaultAmt : 1;
+        if (!isNaN(fixedAmt) && fixedAmt > 0) {
+            jumlahInp.value = fixedAmt;
+            jumlahInp.min = fixedAmt;
+            jumlahInp.max = fixedAmt;
         }
+        jumlahInp.readOnly = true;
         if (hintEl) {
             hintEl.textContent = hintText;
         }
@@ -281,6 +287,15 @@ require_once __DIR__ . '/../includes/header.php';
     if (jenisSel) {
         jenisSel.addEventListener('change', syncAmountByPaymentType);
         syncAmountByPaymentType();
+    }
+    if (jumlahInp) {
+        // Prevent manual keyboard/paste/wheel edits even if attempted
+        ['input', 'keydown', 'paste', 'wheel'].forEach(ev => {
+            jumlahInp.addEventListener(ev, function(e) {
+                e.preventDefault();
+                syncAmountByPaymentType();
+            });
+        });
     }
 
     const timerEl = document.getElementById('payDeadlineTimer');
