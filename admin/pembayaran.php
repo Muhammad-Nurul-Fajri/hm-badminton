@@ -1,7 +1,7 @@
 <?php
 /**
  * FILE: admin/pembayaran.php (ENHANCED)
- * FUNGSI: Verifikasi, Edit, dan Hapus Pembayaran — terintegrasi penuh dengan database, reservasi, stok sewa, dan /pelanggan/reservasi.php
+ * FUNGSI: Verifikasi Pembayaran & Lihat Detail Pembayaran Lengkap — terintegrasi penuh dengan database, reservasi, dan stok peralatan.
  */
 
 require_once __DIR__ . '/../config/middleware.php';
@@ -16,7 +16,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         redirect('admin/pembayaran.php?status=' . urlencode($_GET['status'] ?? 'pending'));
     }
 
-    // 1. Process approve / reject verification
+    // Process approve / reject verification
     if (isset($_POST['verifikasi'])) {
         $payment_id = (int) ($_POST['payment_id'] ?? 0);
         $status = $_POST['status'] ?? '';
@@ -42,51 +42,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         }
         redirect('admin/pembayaran.php?status=' . urlencode($_GET['status'] ?? 'pending'));
-    }
-
-    // 2. Process edit payment
-    if (isset($_POST['edit_payment'])) {
-        $payment_id = (int) ($_POST['payment_id'] ?? 0);
-        $jenis = $_POST['jenis'] ?? 'full';
-        $jumlah = (int) ($_POST['jumlah'] ?? 0);
-        $status = $_POST['status'] ?? 'pending';
-        $catatan_admin = trim($_POST['catatan_admin'] ?? '');
-        $cancel_if_rejected = !empty($_POST['cancel_if_rejected']);
-
-        $newBuktiPath = null;
-        if (!empty($_FILES['bukti_transfer']['name'])) {
-            $upload = uploadBuktiPembayaran($_FILES['bukti_transfer']);
-            if (isset($upload['error'])) {
-                setFlash($upload['error'], 'error');
-                redirect('admin/pembayaran.php?status=' . urlencode($_GET['status'] ?? 'pending'));
-            }
-            $newBuktiPath = $upload['success'];
-        }
-
-        $res = updatePaymentRecord($payment_id, $cabang_id, $jenis, $jumlah, $status, $catatan_admin, $_SESSION['user_id'], $newBuktiPath);
-        if ($res['success']) {
-            if ($status === 'rejected' && $cancel_if_rejected) {
-                $p = getPaymentById($payment_id);
-                if ($p) {
-                    updateReservasiStatus((int) $p['reservasi_id'], 'cancelled');
-                    $res['message'] .= ' Reservasi terkait ikut dibatalkan sehingga slot di halaman pelanggan terbuka kembali.';
-                }
-            }
-            setFlash($res['message'], 'success');
-        } else {
-            setFlash($res['message'], 'error');
-        }
-        redirect('admin/pembayaran.php?status=' . urlencode($_GET['status'] ?? 'all'));
-    }
-
-    // 3. Process delete payment
-    if (isset($_POST['delete_payment'])) {
-        $payment_id = (int) ($_POST['payment_id'] ?? 0);
-        $also_cancel = !empty($_POST['also_cancel_reservasi']);
-
-        $res = deletePaymentRecord($payment_id, $cabang_id, $_SESSION['user_id'], $also_cancel);
-        setFlash($res['message'], $res['success'] ? 'success' : 'error');
-        redirect('admin/pembayaran.php?status=' . urlencode($_GET['status'] ?? 'all'));
     }
 }
 

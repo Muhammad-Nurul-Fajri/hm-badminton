@@ -1529,17 +1529,100 @@ function getPaymentsByCabangPaginated($cabang_id, $status = 'pending', $page = 1
         $params[] = $status;
     }
 
-    $sql = "SELECT p.*, r.tanggal, r.waktu_mulai, r.waktu_selesai, r.total_harga, r.durasi_jam,
-            r.status as reservasi_status, r.payment_status as reservasi_payment_status, r.total_dibayar, r.lapangan_id,
-            u.nama as user_nama, u.no_telepon, l.nama as lapangan_nama
+    $sql = "SELECT p.*, r.kode_reservasi, r.tanggal, r.waktu_mulai, r.waktu_selesai, r.total_harga, r.durasi_jam,
+            r.status as reservasi_status, r.payment_status as reservasi_payment_status, r.total_dibayar, r.lapangan_id, r.catatan as reservasi_catatan,
+            u.nama as user_nama, u.no_telepon, u.email as user_email, l.nama as lapangan_nama,
+            c.nama as cabang_nama, c.alamat as cabang_alamat, adm.nama as verified_by_nama
         FROM payments p 
         JOIN reservasi r ON p.reservasi_id = r.id 
         JOIN lapangan l ON r.lapangan_id = l.id 
+        JOIN cabang c ON l.cabang_id = c.id
         JOIN users u ON r.user_id = u.id 
+        LEFT JOIN users adm ON p.verified_by = adm.id
         WHERE " . implode(' AND ', $where) . " 
         ORDER BY p.created_at DESC";
 
     return paginate($sql, $params, $page, $perPage);
+}
+
+function getOngoingReservasiSummaryByUser($user_id)
+{
+    $user_id = (int) $user_id;
+    $empty = [
+        'total' => 0,
+        'pending_unpaid' => 0,
+        'pending_verif' => 0,
+        'confirmed' => 0,
+        'label' => '',
+        'badge_text' => '',
+        'badge_type' => 'none',
+        'tooltip' => ''
+    ];
+    if ($user_id <= 0) {
+        return $empty;
+    }
+
+    try {
+        $db = getDB();
+        $stmt = $db->prepare("SELECT r.id, r.status, r.payment_status,
+                (SELECT COUNT(*) FROM payments p WHERE p.reservasi_id = r.id AND p.status = 'pending') AS pending_proof_cnt
+            FROM reservasi r
+            WHERE r.user_id = ?
+              AND r.status IN ('pending', 'confirmed')
+              AND (r.status = 'pending' OR r.tanggal > CURDATE() OR (r.tanggal = CURDATE() AND r.waktu_selesai > CURTIME()))");
+        $stmt->execute([$user_id]);
+        $rows = $stmt->fetchAll();
+
+        $pendingUnpaid = 0;
+        $pendingVerif = 0;
+        $confirmed = 0;
+        foreach ($rows as $row) {
+            if ($row['status'] === 'confirmed') {
+                $confirmed++;
+            } elseif ((int) $row['pending_proof_cnt'] > 0) {
+                $pendingVerif++;
+            } else {
+                $pendingUnpaid++;
+            }
+        }
+
+        $total = $pendingUnpaid + $pendingVerif + $confirmed;
+        if ($total === 0) {
+            return $empty;
+        }
+
+        $parts = [];
+        if ($pendingUnpaid > 0) $parts[] = $pendingUnpaid . ' menunggu bayar';
+        if ($pendingVerif > 0) $parts[] = $pendingVerif . ' verifikasi';
+        if ($confirmed > 0) $parts[] = $confirmed . ' aktif';
+
+        if ($pendingUnpaid > 0) {
+            $label = 'Bayar';
+            $badgeType = 'urgent';
+            $badgeText = $total . ' · Bayar';
+        } elseif ($pendingVerif > 0) {
+            $label = 'Verifikasi';
+            $badgeType = 'verif';
+            $badgeText = $total . ' · Verifikasi';
+        } else {
+            $label = 'Aktif';
+            $badgeType = 'active';
+            $badgeText = $total . ' · Aktif';
+        }
+
+        return [
+            'total' => $total,
+            'pending_unpaid' => $pendingUnpaid,
+            'pending_verif' => $pendingVerif,
+            'confirmed' => $confirmed,
+            'label' => $label,
+            'badge_text' => $badgeText,
+            'badge_type' => $badgeType,
+            'tooltip' => 'Reservasi berjalan: ' . implode(', ', $parts)
+        ];
+    } catch (Exception $e) {
+        return $empty;
+    }
 }
 
 // ============================================================
