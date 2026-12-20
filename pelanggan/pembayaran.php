@@ -189,13 +189,11 @@ require_once __DIR__ . '/../includes/header.php';
                             </option>
                             <option value="full"
                                     data-amount="<?php echo $fullDefaultAmount; ?>"
-                                    data-hint="🔒 Nominal otomatis 100% penuh dari total tagihan (<?php echo htmlspecialchars(formatRupiah($fullDefaultAmount)); ?>) — tidak dapat diubah."
                                     <?php echo $totalDibayar == 0 ? '' : 'disabled'; ?>>
                                 Bayar Penuh (100% · <?php echo formatRupiah($fullDefaultAmount); ?>)
                             </option>
                             <option value="pelunasan"
                                     data-amount="<?php echo $pelunasanDefaultAmount; ?>"
-                                    data-hint="🔒 Nominal otomatis seluruh sisa tagihan yang belum dibayar (<?php echo htmlspecialchars(formatRupiah($pelunasanDefaultAmount)); ?>) — tidak dapat diubah."
                                     <?php echo $totalDibayar > 0 ? 'selected' : 'disabled'; ?>>
                                 Pelunasan Sisa Tagihan (<?php echo formatRupiah($pelunasanDefaultAmount); ?>)
                             </option>
