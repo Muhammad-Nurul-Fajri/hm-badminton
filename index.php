@@ -184,44 +184,35 @@ if (isLoggedIn()) {
     <!-- LIVE BOOKING SECTION -->
     <section id="live-booking" class="landing-section bg-light">
         <div class="landing-container">
-            <div class="section-header animate-on-scroll animate-fade-up">
+            <div class="section-header animate-on-scroll animate-fade-up" style="margin-bottom: var(--space-8);">
                 <span class="section-label"><i class="bi bi-activity"></i> Status Langsung</span>
-                <h2 class="section-title">Jadwal Langsung (Live Schedule)</h2>
-                <p class="section-subtitle">Pantau jadwal pemesanan aktif hari ini dan mendatang beserta informasi lokasi tiap cabang secara langsung dari database.</p>
+                <h2 class="section-title">Jadwal Langsung</h2>
+                <p class="section-subtitle">Pantau jadwal aktif tiap cabang secara real-time langsung dari database.</p>
             </div>
 
             <?php $cabangListPublic = getCabang(); ?>
-            <div class="live-branch-cards" id="liveBranchLocations">
-                <?php foreach ($cabangListPublic as $cab): ?>
-                    <div class="live-branch-card" data-cabang-card="<?php echo (int) $cab['id']; ?>" onclick="selectLiveBranch(<?php echo (int) $cab['id']; ?>)">
-                        <div class="live-branch-icon">
-                            <i class="bi bi-geo-alt-fill"></i>
-                        </div>
-                        <div class="live-branch-body">
-                            <h4><?php echo htmlspecialchars($cab['nama']); ?></h4>
-                            <p class="live-branch-addr"><i class="bi bi-pin-map-fill"></i> <?php echo htmlspecialchars($cab['alamat']); ?></p>
-                            <div class="live-branch-meta">
-                                <span><i class="bi bi-grid-3x3-gap-fill"></i> <?php echo (int) $cab['jumlah_lapangan']; ?> Lapangan</span>
-                                <?php if (!empty($cab['no_telepon'])): ?>
-                                    <span><i class="bi bi-telephone-fill"></i> <?php echo htmlspecialchars($cab['no_telepon']); ?></span>
-                                <?php endif; ?>
-                                <span><i class="bi bi-clock-fill"></i> 08:00 - 24:00 WIB</span>
-                            </div>
-                        </div>
-                    </div>
-                <?php endforeach; ?>
-            </div>
-
-            <div class="booking-filter-bar" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:20px;">
-                <div class="cabang-filter-pills" id="cabangFilterPills" style="display:flex; gap:8px; flex-wrap:wrap;">
-                    <button type="button" class="live-filter-btn active" data-cabang="0" style="padding:8px 16px; border-radius:999px; border:1px solid var(--border); background:var(--primary); color:#fff; font-weight:600; cursor:pointer; font-size:0.86rem;">Semua Cabang</button>
+            <div class="live-toolbar">
+                <div class="live-branch-strip" id="cabangFilterPills">
+                    <button type="button" class="live-branch-pill active" data-cabang="0">
+                        <span class="lbp-icon"><i class="bi bi-grid-fill"></i></span>
+                        <span class="lbp-text">
+                            <strong>Semua Cabang</strong>
+                            <small>Tampilkan seluruh lokasi</small>
+                        </span>
+                    </button>
                     <?php foreach ($cabangListPublic as $cab): ?>
-                        <button type="button" class="live-filter-btn" data-cabang="<?php echo (int) $cab['id']; ?>" style="padding:8px 16px; border-radius:999px; border:1px solid var(--border); background:#fff; color:var(--text-primary); font-weight:600; cursor:pointer; font-size:0.86rem;">
-                            <?php echo htmlspecialchars($cab['nama']); ?> &middot; <?php echo htmlspecialchars($cab['alamat']); ?>
+                        <button type="button" class="live-branch-pill" data-cabang="<?php echo (int) $cab['id']; ?>">
+                            <span class="lbp-icon"><i class="bi bi-geo-alt-fill"></i></span>
+                            <span class="lbp-text">
+                                <strong><?php echo htmlspecialchars($cab['nama']); ?></strong>
+                                <small><?php echo htmlspecialchars($cab['alamat']); ?> &middot; <?php echo (int) $cab['jumlah_lapangan']; ?> Lap.</small>
+                            </span>
                         </button>
                     <?php endforeach; ?>
                 </div>
-                <span id="live-sync-status" style="font-size:0.82rem; color:var(--text-secondary);">🔄 Tersinkronisasi dengan database</span>
+                <div id="live-sync-status" class="live-sync-pill">
+                    <span class="live-dot"></span> Live DB
+                </div>
             </div>
 
             <div class="booking-list-container">

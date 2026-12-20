@@ -169,30 +169,17 @@ document.addEventListener('DOMContentLoaded', function () {
     // ============================================
     const bookingContainer = document.getElementById('live-booking-list');
     const syncStatusEl = document.getElementById('live-sync-status');
-    const filterButtons = document.querySelectorAll('.live-filter-btn');
+    const filterButtons = document.querySelectorAll('.live-branch-pill');
     let activeCabangFilter = 0;
-
-    const branchCards = document.querySelectorAll('.live-branch-card[data-cabang-card]');
 
     function setActiveCabangFilter(cabangId) {
         activeCabangFilter = parseInt(cabangId || '0', 10) || 0;
         filterButtons.forEach(function (b) {
             const isActive = (parseInt(b.getAttribute('data-cabang') || '0', 10) || 0) === activeCabangFilter;
             b.classList.toggle('active', isActive);
-            b.style.background = isActive ? 'var(--primary)' : '#fff';
-            b.style.color = isActive ? '#fff' : 'var(--text-primary)';
-        });
-        branchCards.forEach(function (card) {
-            const cid = parseInt(card.getAttribute('data-cabang-card') || '0', 10) || 0;
-            card.classList.toggle('active', activeCabangFilter > 0 && cid === activeCabangFilter);
         });
         fetchLiveBookings();
     }
-
-    window.selectLiveBranch = function (cabangId) {
-        const target = (parseInt(cabangId || '0', 10) || 0) === activeCabangFilter ? 0 : cabangId;
-        setActiveCabangFilter(target);
-    };
 
     filterButtons.forEach(function (btn) {
         btn.addEventListener('click', function () {
@@ -217,14 +204,14 @@ document.addEventListener('DOMContentLoaded', function () {
             .then(function (data) {
                 renderBookings(data);
                 if (syncStatusEl && data.server_time) {
-                    syncStatusEl.textContent = '✅ Live DB · Diperbarui ' + data.server_time;
+                    syncStatusEl.innerHTML = '<span class="live-dot"></span> Diperbarui ' + escapeHtml(data.server_time);
                 }
             })
             .catch(function (error) {
                 console.error('Gagal memuat jadwal langsung:', error);
                 bookingContainer.innerHTML = renderEmptyState();
                 if (syncStatusEl) {
-                    syncStatusEl.textContent = '⚠️ Gangguan sinkronisasi jadwal';
+                    syncStatusEl.innerHTML = '<span class="live-dot" style="background:#DC2626;"></span> Gangguan sinkronisasi';
                 }
             });
     }
@@ -241,9 +228,8 @@ document.addEventListener('DOMContentLoaded', function () {
             var statusLabel = getStatusLabel(booking.status);
             var timeDisplay = booking.waktu_summary || (booking.waktu_mulai + ' - ' + booking.waktu_selesai);
             var kodeDisplay = booking.kode_reservasi || ('HM-' + String(booking.id).padStart(4, '0'));
-
-            var cabangAlamatHtml = booking.cabang_alamat
-                ? '<div class="booking-location-line"><i class="bi bi-geo-alt-fill"></i> ' + escapeHtml(booking.cabang_alamat) + '</div>'
+            var locPart = booking.cabang_alamat
+                ? '<span><i class="bi bi-geo-alt-fill"></i> ' + escapeHtml(booking.cabang_alamat) + '</span>'
                 : '';
 
             html += '<div class="booking-card animate-on-scroll animate-fade-up is-visible">' +
@@ -253,8 +239,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 '</div>' +
                 '<div class="booking-info">' +
                     '<h4><span style="display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:6px;background:#EFF6FF;color:#1E40AF;font-size:0.78rem;margin-right:6px;font-family:monospace;"><i class="bi bi-ticket-perforated-fill" style="color:#E11D48;"></i> ' + escapeHtml(kodeDisplay) + '</span>' + escapeHtml(booking.lapangan_nama) + ' &mdash; ' + escapeHtml(booking.cabang_nama) + '</h4>' +
-                    cabangAlamatHtml +
-                    '<p><i class="bi bi-person-fill"></i> ' + escapeHtml(booking.user_nama) + ' &nbsp;·&nbsp; <i class="bi bi-calendar3"></i> ' + escapeHtml(booking.tanggal_formatted) + '</p>' +
+                    '<p>' + locPart + '<span><i class="bi bi-person-fill"></i> ' + escapeHtml(booking.user_nama) + '</span><span><i class="bi bi-calendar3"></i> ' + escapeHtml(booking.tanggal_formatted) + '</span></p>' +
                 '</div>' +
                 '<div class="booking-status">' +
                     '<span class="status-badge ' + statusClass + '">' +

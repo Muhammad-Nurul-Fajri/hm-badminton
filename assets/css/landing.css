@@ -606,105 +606,114 @@
     font-size: var(--fs-small);
     color: var(--text-secondary);
     margin: 0;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 12px;
 }
 
-.booking-location-line {
-    font-size: 0.82rem;
-    color: #475569;
-    margin: 2px 0 4px;
+.booking-info p .bi-geo-alt-fill {
+    color: var(--primary);
+}
+
+.live-toolbar {
     display: flex;
     align-items: center;
-    gap: 5px;
-    font-weight: 500;
-}
-.booking-location-line i {
-    color: var(--primary);
-    font-size: 0.82rem;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-bottom: 20px;
 }
 
-.live-branch-cards {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
-    gap: 16px;
-    margin-bottom: 24px;
-}
-
-.live-branch-card {
+.live-branch-strip {
     display: flex;
-    align-items: flex-start;
-    gap: 14px;
-    padding: 18px 20px;
+    flex-wrap: wrap;
+    gap: 10px;
+    flex: 1;
+}
+
+.live-branch-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 14px;
     background: var(--bg-surface);
-    border: 1.5px solid var(--border);
-    border-radius: var(--radius-lg);
-    box-shadow: var(--shadow-sm);
-    cursor: pointer;
-    transition: all var(--transition-smooth);
-}
-
-.live-branch-card:hover {
-    border-color: var(--primary-200);
-    transform: translateY(-2px);
-    box-shadow: var(--shadow-md);
-}
-
-.live-branch-card.active {
-    border-color: var(--primary);
-    background: #FFF1F2;
-    box-shadow: 0 4px 16px rgba(220, 38, 38, 0.14);
-}
-
-.live-branch-icon {
-    width: 44px;
-    height: 44px;
+    border: 1px solid var(--border);
     border-radius: 12px;
-    background: var(--primary-50);
+    cursor: pointer;
+    text-align: left;
+    transition: all var(--transition-base);
+    box-shadow: var(--shadow-sm);
+}
+
+.live-branch-pill:hover {
+    border-color: var(--primary-200);
+    transform: translateY(-1px);
+}
+
+.live-branch-pill.active {
+    background: #FFF1F2;
+    border-color: var(--primary);
+    box-shadow: 0 2px 10px rgba(220, 38, 38, 0.12);
+}
+
+.live-branch-pill .lbp-icon {
+    width: 32px;
+    height: 32px;
+    border-radius: 9px;
+    background: #F1F5F9;
     color: var(--primary);
-    display: flex;
+    display: inline-flex;
     align-items: center;
     justify-content: center;
-    font-size: 1.25rem;
+    font-size: 0.92rem;
     flex-shrink: 0;
+    transition: all var(--transition-base);
 }
 
-.live-branch-card.active .live-branch-icon {
+.live-branch-pill.active .lbp-icon {
     background: var(--primary);
     color: #ffffff;
 }
 
-.live-branch-body h4 {
-    margin: 0 0 4px;
-    font-size: 1rem;
-    font-weight: 700;
+.live-branch-pill .lbp-text {
+    display: flex;
+    flex-direction: column;
+    line-height: 1.25;
+}
+
+.live-branch-pill .lbp-text strong {
+    font-size: 0.86rem;
     color: var(--text-primary);
+    font-weight: 700;
 }
 
-.live-branch-addr {
-    margin: 0 0 8px;
-    font-size: 0.88rem;
+.live-branch-pill .lbp-text small {
+    font-size: 0.75rem;
     color: var(--text-secondary);
-    display: flex;
-    align-items: center;
-    gap: 5px;
-}
-
-.live-branch-addr i {
-    color: var(--primary);
-}
-
-.live-branch-meta {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 10px;
-    font-size: 0.78rem;
-    color: var(--text-muted);
     font-weight: 500;
 }
 
-.live-branch-meta span {
+.live-sync-pill {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
+    gap: 7px;
+    padding: 6px 12px;
+    border-radius: 999px;
+    background: #ffffff;
+    border: 1px solid var(--border);
+    font-size: 0.76rem;
+    font-weight: 600;
+    color: var(--text-secondary);
+    white-space: nowrap;
+}
+
+.live-sync-pill .live-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #16A34A;
+    box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.18);
 }
 
 .booking-status {
