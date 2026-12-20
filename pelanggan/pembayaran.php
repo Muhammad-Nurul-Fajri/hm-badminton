@@ -20,15 +20,22 @@ if (!$reservasi || $reservasi['user_id'] != $_SESSION['user_id']) {
 }
 
 if ($reservasi['status'] === 'cancelled') {
-    setFlash('Reservasi #' . $reservasi_id . ' sudah dibatalkan (termasuk karena batas waktu pembayaran 10 menit habis). Silakan buat reservasi baru.', 'error');
+    $kodeCancel = formatReservasiCode($reservasi_id, $reservasi['kode_reservasi'] ?? null);
+    setFlash('Reservasi ' . $kodeCancel . ' sudah dibatalkan (termasuk karena batas waktu pembayaran 10 menit habis). Silakan buat reservasi baru.', 'error');
     redirect('pelanggan/riwayat.php');
 }
 
 $remainingSec = getReservationPaymentDeadlineSeconds($reservasi);
 
-// Hitung sisa bayar
+// Hitung sisa bayar & default nominal per jenis pembayaran
+$totalTagihan = (int) $reservasi['total_harga'];
 $totalDibayar = hitungTotalDibayar($reservasi_id);
-$sisaBayar = max(0, (int) $reservasi['total_harga'] - $totalDibayar);
+$sisaBayar = max(0, $totalTagihan - $totalDibayar);
+$dpDefaultAmount = min($sisaBayar, (int) ceil($totalTagihan * 0.5));
+$fullDefaultAmount = $sisaBayar;
+$pelunasanDefaultAmount = $sisaBayar;
+$defaultJenis = ($totalDibayar > 0) ? 'pelunasan' : 'full';
+$initialDefaultJumlah = ($defaultJenis === 'pelunasan') ? $pelunasanDefaultAmount : $fullDefaultAmount;
 
 // Ambil riwayat pembayaran
 $payments = getPaymentsByReservasi($reservasi_id);
@@ -42,12 +49,29 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['upload_bukti'])) {
         redirect('pelanggan/riwayat.php');
     }
 
-    $jenis = $_POST['jenis'] ?? 'full';
-    $jumlah = (int) ($_POST['jumlah'] ?? 0);
+    $jenis = $_POST['jenis'] ?? $defaultJenis;
+    if (!in_array($jenis, ['full', 'dp', 'pelunasan'])) {
+        $jenis = $defaultJenis;
+    }
+    if ($totalDibayar > 0 && in_array($jenis, ['full', 'dp'])) {
+        $jenis = 'pelunasan';
+    } elseif ($totalDibayar == 0 && $jenis === 'pelunasan') {
+        $jenis = 'full';
+    }
+
+    $rawJumlah = isset($_POST['jumlah']) ? (int) $_POST['jumlah'] : 0;
+    if ($rawJumlah <= 0) {
+        if ($jenis === 'dp') $rawJumlah = $dpDefaultAmount;
+        else $rawJumlah = $sisaBayar;
+    }
+    $jumlah = $rawJumlah;
 
     $errors = [];
     if ($jumlah <= 0) $errors[] = 'Jumlah pembayaran harus diisi';
     if ($jumlah > $sisaBayar) $errors[] = 'Jumlah melebihi sisa tagihan';
+    if ($jenis === 'dp' && $jumlah < $dpDefaultAmount) {
+        $errors[] = 'Pembayaran DP minimal 50% dari total tagihan (' . formatRupiah($dpDefaultAmount) . ')';
+    }
     if (empty($_FILES['bukti_transfer']['name'])) $errors[] = 'Upload bukti transfer wajib diisi';
 
     if (empty($errors)) {
@@ -158,16 +182,32 @@ require_once __DIR__ . '/../includes/header.php';
                 <div class="form-row">
                     <div class="form-group">
                         <label>Jenis Pembayaran</label>
-                        <select name="jenis" required>
-                            <option value="full" <?php echo $totalDibayar == 0 ? 'selected' : ''; ?>>Bayar Penuh</option>
-                            <option value="dp" <?php echo $totalDibayar == 0 ? '' : 'disabled'; ?>>DP (Uang Muka)</option>
-                            <option value="pelunasan" <?php echo $totalDibayar > 0 ? 'selected' : 'disabled'; ?>>Pelunasan</option>
+                        <select name="jenis" id="jenisPembayaran" required>
+                            <option value="full"
+                                    data-amount="<?php echo $fullDefaultAmount; ?>"
+                                    data-hint="Otomatis diisi 100% penuh dari total tagihan (<?php echo htmlspecialchars(formatRupiah($fullDefaultAmount)); ?>)."
+                                    <?php echo $totalDibayar == 0 ? 'selected' : 'disabled'; ?>>
+                                Bayar Penuh (100% · <?php echo formatRupiah($fullDefaultAmount); ?>)
+                            </option>
+                            <option value="dp"
+                                    data-amount="<?php echo $dpDefaultAmount; ?>"
+                                    data-hint="Otomatis diisi 50% Uang Muka dari total tagihan (<?php echo htmlspecialchars(formatRupiah($dpDefaultAmount)); ?>)."
+                                    <?php echo $totalDibayar == 0 ? '' : 'disabled'; ?>>
+                                Uang Muka 50% (DP 50% · <?php echo formatRupiah($dpDefaultAmount); ?>)
+                            </option>
+                            <option value="pelunasan"
+                                    data-amount="<?php echo $pelunasanDefaultAmount; ?>"
+                                    data-hint="Otomatis diisi seluruh sisa tagihan yang belum dibayar (<?php echo htmlspecialchars(formatRupiah($pelunasanDefaultAmount)); ?>)."
+                                    <?php echo $totalDibayar > 0 ? 'selected' : 'disabled'; ?>>
+                                Pelunasan Sisa Tagihan (<?php echo formatRupiah($pelunasanDefaultAmount); ?>)
+                            </option>
                         </select>
                     </div>
                     <div class="form-group">
-                        <label>Jumlah Transfer</label>
-                        <input type="number" name="jumlah" required min="1" max="<?php echo $sisaBayar; ?>"
-                               value="<?php echo $sisaBayar; ?>" placeholder="Masukkan jumlah">
+                        <label>Jumlah Transfer (Rp)</label>
+                        <input type="number" name="jumlah" id="jumlahTransfer" required min="1" max="<?php echo $sisaBayar; ?>"
+                               value="<?php echo $initialDefaultJumlah; ?>" placeholder="Masukkan jumlah">
+                        <small id="jumlahTransferHint" style="display:block; margin-top:6px; color:#1E40AF; font-weight:600; font-size:0.8rem;"></small>
                     </div>
                 </div>
                 <div class="form-group">
@@ -179,6 +219,12 @@ require_once __DIR__ . '/../includes/header.php';
                     <button type="submit" name="upload_bukti" class="btn btn-primary btn-lg">📤 Upload Bukti</button>
                 </div>
             </form>
+        </div>
+        <?php else: ?>
+        <div class="content-section">
+            <div style="background:#DCFCE7; border:1px solid #86EFAC; color:#166534; padding:16px 20px; border-radius:12px; font-weight:600;">
+                ✅ Tagihan reservasi ini sudah lunas seluruhnya. Terima kasih!
+            </div>
         </div>
         <?php endif; ?>
 
@@ -213,6 +259,30 @@ require_once __DIR__ . '/../includes/header.php';
 
 <script>
 (function() {
+    const jenisSel = document.getElementById('jenisPembayaran');
+    const jumlahInp = document.getElementById('jumlahTransfer');
+    const hintEl = document.getElementById('jumlahTransferHint');
+
+    function syncAmountByPaymentType() {
+        if (!jenisSel || !jumlahInp) return;
+        const selectedOpt = jenisSel.options[jenisSel.selectedIndex];
+        if (!selectedOpt) return;
+        const defaultAmt = parseInt(selectedOpt.getAttribute('data-amount') || '0', 10);
+        const hintText = selectedOpt.getAttribute('data-hint') || '';
+        if (!isNaN(defaultAmt) && defaultAmt > 0) {
+            jumlahInp.value = defaultAmt;
+            jumlahInp.min = (selectedOpt.value === 'dp') ? defaultAmt : 1;
+        }
+        if (hintEl) {
+            hintEl.textContent = hintText;
+        }
+    }
+
+    if (jenisSel) {
+        jenisSel.addEventListener('change', syncAmountByPaymentType);
+        syncAmountByPaymentType();
+    }
+
     const timerEl = document.getElementById('payDeadlineTimer');
     if (!timerEl) return;
     let rem = parseInt(timerEl.getAttribute('data-remaining'), 10);
