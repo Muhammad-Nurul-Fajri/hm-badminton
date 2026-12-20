@@ -215,52 +215,52 @@ if (isLoggedIn()) {
                 <div class="live-locations-grid" id="liveBranchLocations">
                     <?php foreach ($cabangListPublic as $cab): ?>
                         <?php $mapsQuery = urlencode($cab['nama'] . ' ' . $cab['alamat']); ?>
-                                <div class="live-venue-card" data-cabang-loc="<?php echo (int) $cab['id']; ?>"
-                                    onclick="selectLiveBranch(<?php echo (int) $cab['id']; ?>)">
-                                    <div class="lvc-top">
-                                        <div class="lvc-pin">
-                                            <i class="bi bi-geo-alt-fill"></i>
-                                        </div>
-                                        <div class="lvc-title-wrap">
-                                            <div class="lvc-title-row">
-                                                <strong><?php echo htmlspecialchars($cab['nama']); ?></strong>
-                                                <span class="lvc-open-pill"><span class="lvc-open-dot"></span> Buka</span>
-                                            </div>
-                                            <p class="lvc-addr"><?php echo htmlspecialchars($cab['alamat']); ?></p>
-                                        </div>
+                        <div class="live-venue-card" data-cabang-loc="<?php echo (int) $cab['id']; ?>"
+                            onclick="selectLiveBranch(<?php echo (int) $cab['id']; ?>)">
+                            <div class="lvc-top">
+                                <div class="lvc-pin">
+                                    <i class="bi bi-geo-alt-fill"></i>
+                                </div>
+                                <div class="lvc-title-wrap">
+                                    <div class="lvc-title-row">
+                                        <strong><?php echo htmlspecialchars($cab['nama']); ?></strong>
+                                        <span class="lvc-open-pill"><span class="lvc-open-dot"></span> Buka</span>
                                     </div>
-                                            <div class="lvc-bottom">
-                                                <div class="lvc-chips">
-                                                    <span class="lvc-chip"><i class="bi bi-grid-3x3-gap-fill"></i>
-                                                        <?php echo (int) $cab['jumlah_lapangan']; ?> Lapangan</span>
-                                                    <span class="lvc-chip lvc-count-chip"
-                                                        data-branch-count="<?php echo (int) $cab['id']; ?>"><i
-                                                            class="bi bi-calendar2-check"></i> 0 Jadwal</span>
-                                                </div>
-                                                <a href="https://maps.google.com/?q=<?php echo $mapsQuery; ?>"
+                                    <p class="lvc-addr"><?php echo htmlspecialchars($cab['alamat']); ?></p>
+                                </div>
+                            </div>
+                            <div class="lvc-bottom">
+                                <div class="lvc-chips">
+                                    <span class="lvc-chip"><i class="bi bi-grid-3x3-gap-fill"></i>
+                                        <?php echo (int) $cab['jumlah_lapangan']; ?> Lapangan</span>
+                                    <span class="lvc-chip lvc-count-chip"
+                                        data-branch-count="<?php echo (int) $cab['id']; ?>"><i
+                                            class="bi bi-calendar2-check"></i> 0 Jadwal</span>
+                                </div>
+                                <!-- <a href="https://maps.google.com/?q=<?php echo $mapsQuery; ?>"
                                                     target="_blank" rel="noopener noreferrer" class="lvc-map-btn"
                                                     title="Buka lokasi di Google Maps" onclick="event.stopPropagation();">
                                                     Peta <i class="bi bi-arrow-up-right"></i>
-                                                </a>
-                                            </div>
-                                        </div>
-                                    <?php endforeach; ?>
-                                </div>
-                            </div>
-
-                            <div class="booking-list-container">
-                                <!-- Live Booking Cards (rendered by JS calling api_bookings.php) -->
-                                <div id="live-booking-list" class="booking-list">
-                                    <!-- Shimmer Loader -->
-                                    <div style="text-align:center; padding: 40px; color: var(--text-secondary);">
-                                        <div
-                                            style="width: 40px; height: 40px; border: 4px solid var(--border); border-top-color: var(--primary); border-radius: 50%; animation: spin 1s linear infinite; margin: 0 auto 16px;">
-                                        </div>
-                                        <p>Memuat jadwal terbaru...</p>
-                                    </div>
-                                </div>
+                                                </a> -->
                             </div>
                         </div>
+                    <?php endforeach; ?>
+                </div>
+            </div>
+
+            <div class="booking-list-container">
+                <!-- Live Booking Cards (rendered by JS calling api_bookings.php) -->
+                <div id="live-booking-list" class="booking-list">
+                    <!-- Shimmer Loader -->
+                    <div style="text-align:center; padding: 40px; color: var(--text-secondary);">
+                        <div
+                            style="width: 40px; height: 40px; border: 4px solid var(--border); border-top-color: var(--primary); border-radius: 50%; animation: spin 1s linear infinite; margin: 0 auto 16px;">
+                        </div>
+                        <p>Memuat jadwal terbaru...</p>
+                    </div>
+                </div>
+            </div>
+        </div>
     </section>
 
     <!-- FOOTER -->

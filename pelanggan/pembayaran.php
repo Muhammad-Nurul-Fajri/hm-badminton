@@ -184,7 +184,6 @@ require_once __DIR__ . '/../includes/header.php';
                         <select name="jenis" id="jenisPembayaran" required>
                             <option value="dp"
                                     data-amount="<?php echo $dpDefaultAmount; ?>"
-                                    data-hint="🔒 Nominal otomatis 50% Uang Muka dari total tagihan (<?php echo htmlspecialchars(formatRupiah($dpDefaultAmount)); ?>) — tidak dapat diubah."
                                     <?php echo $totalDibayar == 0 ? 'selected' : 'disabled'; ?>>
                                 Uang Muka 50% (DP 50% · <?php echo formatRupiah($dpDefaultAmount); ?>)
                             </option>
