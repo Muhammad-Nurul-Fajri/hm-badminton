@@ -1,4 +1,3 @@
-
 <?php
 /**
  * FILE: pelanggan/riwayat.php (UPGRADED)
@@ -53,7 +52,9 @@ require_once __DIR__ . '/../includes/header.php';
     }
 
     @keyframes pulseWarn {
-        0%, 100% {
+
+        0%,
+        100% {
             opacity: 1;
         }
 
@@ -193,15 +194,15 @@ require_once __DIR__ . '/../includes/header.php';
                                     </td>
 
                                     <td>
-                                        <span
-                                            id="status-badge-<?php echo (int) $r['id']; ?>"
+                                        <span id="status-badge-<?php echo (int) $r['id']; ?>"
                                             class="badge <?php echo htmlspecialchars(getStatusBadgeClass($r['status'])); ?>">
                                             <?php echo htmlspecialchars(getStatusLabel($r['status'])); ?>
                                         </span>
                                     </td>
 
                                     <td>
-                                        <span class="badge <?php echo htmlspecialchars(getPaymentStatusBadgeClass($r['payment_status'])); ?>">
+                                        <span
+                                            class="badge <?php echo htmlspecialchars(getPaymentStatusBadgeClass($r['payment_status'])); ?>">
                                             <?php echo htmlspecialchars(getPaymentStatusLabel($r['payment_status'])); ?>
                                         </span>
 
@@ -215,8 +216,7 @@ require_once __DIR__ . '/../includes/header.php';
 
                                     <td>
                                         <?php if ($remainingSec !== null): ?>
-                                            <div
-                                                class="countdown-pill <?php echo $remainingSec <= 180 ? 'urgent' : ''; ?>"
+                                            <div class="countdown-pill <?php echo $remainingSec <= 180 ? 'urgent' : ''; ?>"
                                                 data-res-id="<?php echo (int) $r['id']; ?>"
                                                 data-remaining="<?php echo (int) $remainingSec; ?>">
                                                 ⏱️
@@ -251,14 +251,12 @@ require_once __DIR__ . '/../includes/header.php';
                                     <td class="action-cell" id="actions-<?php echo (int) $r['id']; ?>">
                                         <?php if ($r['status'] === 'pending' && $r['payment_status'] === 'unpaid'): ?>
 
-                                            <a
-                                                href="<?php echo BASE_URL; ?>pelanggan/pembayaran.php?reservasi_id=<?php echo (int) $r['id']; ?>"
+                                            <a href="<?php echo BASE_URL; ?>pelanggan/pembayaran.php?reservasi_id=<?php echo (int) $r['id']; ?>"
                                                 class="btn btn-sm btn-primary">
                                                 💳 <?php echo $hasPendingProof ? 'Detail Bayar' : 'Bayar'; ?>
                                             </a>
 
-                                            <a
-                                                href="<?php echo BASE_URL; ?>pelanggan/batal.php?id=<?php echo (int) $r['id']; ?>"
+                                            <a href="<?php echo BASE_URL; ?>pelanggan/batal.php?id=<?php echo (int) $r['id']; ?>"
                                                 class="btn btn-sm btn-danger"
                                                 onclick="return confirm('Yakin batalkan reservasi ini?')">
                                                 ✕ Batal
@@ -270,16 +268,14 @@ require_once __DIR__ . '/../includes/header.php';
                                             $r['payment_status'] === 'paid'
                                         ): ?>
 
-                                            <a
-                                                href="<?php echo BASE_URL; ?>pelanggan/tiket.php?id=<?php echo (int) $r['id']; ?>"
+                                            <a href="<?php echo BASE_URL; ?>pelanggan/tiket.php?id=<?php echo (int) $r['id']; ?>"
                                                 class="btn btn-sm btn-success">
                                                 🎫 Tiket
                                             </a>
 
                                         <?php elseif ($r['payment_status'] === 'dp_paid'): ?>
 
-                                            <a
-                                                href="<?php echo BASE_URL; ?>pelanggan/pembayaran.php?reservasi_id=<?php echo (int) $r['id']; ?>"
+                                            <a href="<?php echo BASE_URL; ?>pelanggan/pembayaran.php?reservasi_id=<?php echo (int) $r['id']; ?>"
                                                 class="btn btn-sm btn-primary">
                                                 💳 Lunasi
                                             </a>
