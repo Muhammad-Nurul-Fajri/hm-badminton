@@ -314,6 +314,23 @@ require_once __DIR__ . '/../includes/header.php';
                 String(s).padStart(2, '0');
         }
 
+        function updateSidebarOngoingBadge(ongoing) {
+            const tabEl = document.getElementById('sidebarRiwayatTab');
+            const badgeEl = document.getElementById('sidebarOngoingBadge');
+            if (!ongoing || !ongoing.total) {
+                if (badgeEl) badgeEl.remove();
+                if (tabEl) tabEl.setAttribute('title', 'Riwayat Reservasi');
+                return;
+            }
+            if (tabEl && ongoing.tooltip) {
+                tabEl.setAttribute('title', ongoing.tooltip);
+            }
+            if (badgeEl) {
+                badgeEl.className = 'nav-badge nav-badge-' + (ongoing.badge_type || 'active');
+                badgeEl.textContent = ongoing.badge_text;
+            }
+        }
+
         function triggerServerExpire(pill) {
             const resId = pill.getAttribute('data-res-id');
 
@@ -322,6 +339,11 @@ require_once __DIR__ . '/../includes/header.php';
 
                 fetch('?ajax_expire=1', { cache: 'no-store' })
                     .then(r => r.json())
+                    .then(data => {
+                        if (data && data.ongoing) {
+                            updateSidebarOngoingBadge(data.ongoing);
+                        }
+                    })
                     .catch(() => { })
                     .finally(() => {
                         expiringTriggered = false;
