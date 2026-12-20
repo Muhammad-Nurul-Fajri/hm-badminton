@@ -608,6 +608,105 @@
     margin: 0;
 }
 
+.booking-location-line {
+    font-size: 0.82rem;
+    color: #475569;
+    margin: 2px 0 4px;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    font-weight: 500;
+}
+.booking-location-line i {
+    color: var(--primary);
+    font-size: 0.82rem;
+}
+
+.live-branch-cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+    gap: 16px;
+    margin-bottom: 24px;
+}
+
+.live-branch-card {
+    display: flex;
+    align-items: flex-start;
+    gap: 14px;
+    padding: 18px 20px;
+    background: var(--bg-surface);
+    border: 1.5px solid var(--border);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-sm);
+    cursor: pointer;
+    transition: all var(--transition-smooth);
+}
+
+.live-branch-card:hover {
+    border-color: var(--primary-200);
+    transform: translateY(-2px);
+    box-shadow: var(--shadow-md);
+}
+
+.live-branch-card.active {
+    border-color: var(--primary);
+    background: #FFF1F2;
+    box-shadow: 0 4px 16px rgba(220, 38, 38, 0.14);
+}
+
+.live-branch-icon {
+    width: 44px;
+    height: 44px;
+    border-radius: 12px;
+    background: var(--primary-50);
+    color: var(--primary);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.25rem;
+    flex-shrink: 0;
+}
+
+.live-branch-card.active .live-branch-icon {
+    background: var(--primary);
+    color: #ffffff;
+}
+
+.live-branch-body h4 {
+    margin: 0 0 4px;
+    font-size: 1rem;
+    font-weight: 700;
+    color: var(--text-primary);
+}
+
+.live-branch-addr {
+    margin: 0 0 8px;
+    font-size: 0.88rem;
+    color: var(--text-secondary);
+    display: flex;
+    align-items: center;
+    gap: 5px;
+}
+
+.live-branch-addr i {
+    color: var(--primary);
+}
+
+.live-branch-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    font-size: 0.78rem;
+    color: var(--text-muted);
+    font-weight: 500;
+}
+
+.live-branch-meta span {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+
 .booking-status {
     margin-left: auto;
 }

@@ -36,6 +36,8 @@ try {
             l.nama AS lapangan_nama,
             c.id AS cabang_id,
             c.nama AS cabang_nama,
+            c.alamat AS cabang_alamat,
+            c.no_telepon AS cabang_telepon,
             u.nama AS user_nama
         FROM reservasi r
         JOIN lapangan l ON r.lapangan_id = l.id
@@ -76,7 +78,10 @@ try {
             'cabang_id' => (int) $b['cabang_id'],
             'lapangan_id' => (int) $b['lapangan_id'],
             'lapangan_nama' => $b['lapangan_nama'],
+            'cabang_id' => (int) $b['cabang_id'],
             'cabang_nama' => $b['cabang_nama'],
+            'cabang_alamat' => $b['cabang_alamat'] ?? '',
+            'cabang_telepon' => $b['cabang_telepon'] ?? '',
             'user_nama' => $maskedNama
         ];
     }

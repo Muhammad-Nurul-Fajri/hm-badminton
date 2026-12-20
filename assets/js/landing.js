@@ -172,16 +172,31 @@ document.addEventListener('DOMContentLoaded', function () {
     const filterButtons = document.querySelectorAll('.live-filter-btn');
     let activeCabangFilter = 0;
 
+    const branchCards = document.querySelectorAll('.live-branch-card[data-cabang-card]');
+
+    function setActiveCabangFilter(cabangId) {
+        activeCabangFilter = parseInt(cabangId || '0', 10) || 0;
+        filterButtons.forEach(function (b) {
+            const isActive = (parseInt(b.getAttribute('data-cabang') || '0', 10) || 0) === activeCabangFilter;
+            b.classList.toggle('active', isActive);
+            b.style.background = isActive ? 'var(--primary)' : '#fff';
+            b.style.color = isActive ? '#fff' : 'var(--text-primary)';
+        });
+        branchCards.forEach(function (card) {
+            const cid = parseInt(card.getAttribute('data-cabang-card') || '0', 10) || 0;
+            card.classList.toggle('active', activeCabangFilter > 0 && cid === activeCabangFilter);
+        });
+        fetchLiveBookings();
+    }
+
+    window.selectLiveBranch = function (cabangId) {
+        const target = (parseInt(cabangId || '0', 10) || 0) === activeCabangFilter ? 0 : cabangId;
+        setActiveCabangFilter(target);
+    };
+
     filterButtons.forEach(function (btn) {
         btn.addEventListener('click', function () {
-            activeCabangFilter = parseInt(btn.getAttribute('data-cabang') || '0', 10) || 0;
-            filterButtons.forEach(function (b) {
-                const isActive = b === btn;
-                b.classList.toggle('active', isActive);
-                b.style.background = isActive ? 'var(--primary)' : '#fff';
-                b.style.color = isActive ? '#fff' : 'var(--text-primary)';
-            });
-            fetchLiveBookings();
+            setActiveCabangFilter(btn.getAttribute('data-cabang') || '0');
         });
     });
 
@@ -227,6 +242,10 @@ document.addEventListener('DOMContentLoaded', function () {
             var timeDisplay = booking.waktu_summary || (booking.waktu_mulai + ' - ' + booking.waktu_selesai);
             var kodeDisplay = booking.kode_reservasi || ('HM-' + String(booking.id).padStart(4, '0'));
 
+            var cabangAlamatHtml = booking.cabang_alamat
+                ? '<div class="booking-location-line"><i class="bi bi-geo-alt-fill"></i> ' + escapeHtml(booking.cabang_alamat) + '</div>'
+                : '';
+
             html += '<div class="booking-card animate-on-scroll animate-fade-up is-visible">' +
                 '<div class="booking-time">' +
                     '<span class="time">' + escapeHtml(timeDisplay) + ' WIB</span>' +
@@ -234,6 +253,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 '</div>' +
                 '<div class="booking-info">' +
                     '<h4><span style="display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:6px;background:#EFF6FF;color:#1E40AF;font-size:0.78rem;margin-right:6px;font-family:monospace;"><i class="bi bi-ticket-perforated-fill" style="color:#E11D48;"></i> ' + escapeHtml(kodeDisplay) + '</span>' + escapeHtml(booking.lapangan_nama) + ' &mdash; ' + escapeHtml(booking.cabang_nama) + '</h4>' +
+                    cabangAlamatHtml +
                     '<p><i class="bi bi-person-fill"></i> ' + escapeHtml(booking.user_nama) + ' &nbsp;·&nbsp; <i class="bi bi-calendar3"></i> ' + escapeHtml(booking.tanggal_formatted) + '</p>' +
                 '</div>' +
                 '<div class="booking-status">' +

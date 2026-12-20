@@ -187,15 +187,37 @@ if (isLoggedIn()) {
             <div class="section-header animate-on-scroll animate-fade-up">
                 <span class="section-label"><i class="bi bi-activity"></i> Status Langsung</span>
                 <h2 class="section-title">Jadwal Langsung (Live Schedule)</h2>
-                <p class="section-subtitle">Pantau jadwal pemesanan aktif hari ini dan mendatang secara langsung dari database. Klik Pesan Sekarang untuk masuk atau membuat akun pelanggan.</p>
+                <p class="section-subtitle">Pantau jadwal pemesanan aktif hari ini dan mendatang beserta informasi lokasi tiap cabang secara langsung dari database.</p>
+            </div>
+
+            <?php $cabangListPublic = getCabang(); ?>
+            <div class="live-branch-cards" id="liveBranchLocations">
+                <?php foreach ($cabangListPublic as $cab): ?>
+                    <div class="live-branch-card" data-cabang-card="<?php echo (int) $cab['id']; ?>" onclick="selectLiveBranch(<?php echo (int) $cab['id']; ?>)">
+                        <div class="live-branch-icon">
+                            <i class="bi bi-geo-alt-fill"></i>
+                        </div>
+                        <div class="live-branch-body">
+                            <h4><?php echo htmlspecialchars($cab['nama']); ?></h4>
+                            <p class="live-branch-addr"><i class="bi bi-pin-map-fill"></i> <?php echo htmlspecialchars($cab['alamat']); ?></p>
+                            <div class="live-branch-meta">
+                                <span><i class="bi bi-grid-3x3-gap-fill"></i> <?php echo (int) $cab['jumlah_lapangan']; ?> Lapangan</span>
+                                <?php if (!empty($cab['no_telepon'])): ?>
+                                    <span><i class="bi bi-telephone-fill"></i> <?php echo htmlspecialchars($cab['no_telepon']); ?></span>
+                                <?php endif; ?>
+                                <span><i class="bi bi-clock-fill"></i> 08:00 - 24:00 WIB</span>
+                            </div>
+                        </div>
+                    </div>
+                <?php endforeach; ?>
             </div>
 
             <div class="booking-filter-bar" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:20px;">
                 <div class="cabang-filter-pills" id="cabangFilterPills" style="display:flex; gap:8px; flex-wrap:wrap;">
                     <button type="button" class="live-filter-btn active" data-cabang="0" style="padding:8px 16px; border-radius:999px; border:1px solid var(--border); background:var(--primary); color:#fff; font-weight:600; cursor:pointer; font-size:0.86rem;">Semua Cabang</button>
-                    <?php foreach (getCabang() as $cab): ?>
+                    <?php foreach ($cabangListPublic as $cab): ?>
                         <button type="button" class="live-filter-btn" data-cabang="<?php echo (int) $cab['id']; ?>" style="padding:8px 16px; border-radius:999px; border:1px solid var(--border); background:#fff; color:var(--text-primary); font-weight:600; cursor:pointer; font-size:0.86rem;">
-                            <?php echo htmlspecialchars($cab['nama']); ?>
+                            <?php echo htmlspecialchars($cab['nama']); ?> &middot; <?php echo htmlspecialchars($cab['alamat']); ?>
                         </button>
                     <?php endforeach; ?>
                 </div>
